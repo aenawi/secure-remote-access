@@ -4,7 +4,7 @@
 #
 # Without these, "isolated bridge per machine" means "no connectivity at all",
 # and a lab where every path is relayed teaches the opposite of chapter 01.
-FROM alpine:3.21
+FROM alpine:3.24
 
 RUN apk add --no-cache iptables iproute2 conntrack-tools bash tcpdump
 
