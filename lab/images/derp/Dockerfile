@@ -20,8 +20,13 @@
 # Built from source and pinned, rather than pulled from somebody's untracked
 # image. The certificate is minted by the control server from the lab CA the
 # machines already trust, so this costs the lab no new trust root.
-FROM golang:1.27 AS build
-RUN GOBIN=/out go install tailscale.com/cmd/derper@v1.102.3
+#
+# The Go image is pinned to the patch for the same reason derper is: tailscale
+# 1.104's go.mod asks for go 1.27.4, and the official image sets
+# GOTOOLCHAIN=local, so an older `golang:1.27` left in the cache would refuse
+# to build it rather than fetch a newer compiler.
+FROM golang:1.27.4 AS build
+RUN GOBIN=/out go install tailscale.com/cmd/derper@v1.104.7
 
 FROM ubuntu:24.04
 ENV DEBIAN_FRONTEND=noninteractive

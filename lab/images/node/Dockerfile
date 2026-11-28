@@ -34,7 +34,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # Pinned, because an unpinned escape hatch is a moving target and this one has
 # a chapter written about its flags. The release is a .deb, so the binary lands
 # under a package manager rather than in an unowned /usr/local.
-ARG TAILCAT_VERSION=0.6.0
+ARG TAILCAT_VERSION=0.8.0
 RUN arch="$(dpkg --print-architecture)" \
  && curl -fsSL -o /tmp/tailcat.deb \
       "https://github.com/tailscale/tailcat/releases/download/v${TAILCAT_VERSION}/tailcat_${TAILCAT_VERSION}_linux_${arch}.deb" \
