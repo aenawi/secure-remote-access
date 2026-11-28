@@ -448,13 +448,65 @@ func (c *Controller) pollFeed(ctx context.Context, out chan<- Event) {
 // captureFeed is the live capture, straight off the wire. One packet event per
 // real frame — the motion a set-piece draws from this is measured, not
 // invented, and that is the property the note above the tray is claiming.
+// captureArgs checks the two capture parameters that reach tcpdump's command
+// line, and says why when one will not do. An empty iface stays empty: the
+// caller picks the machine's own.
+func captureArgs(iface, filter string) (string, string, string) {
+	if iface != "" && !isIface(iface) {
+		return "", "", fmt.Sprintf("no interface called %q: an interface name is up to fifteen "+
+			"letters, digits, dots, dashes, underscores or colons", iface)
+	}
+	if strings.HasPrefix(filter, "-") {
+		return "", "", fmt.Sprintf("%q is a tcpdump option, not a capture filter. A filter is an "+
+			"expression such as \"udp port 41641\"", filter)
+	}
+	if len(filter) > 256 {
+		return "", "", "that capture filter is longer than anything this lab needs"
+	}
+	return iface, filter, ""
+}
+
+// isIface reports whether s could be a Linux interface name: at most fifteen
+// characters, which is IFNAMSIZ less its terminator, from letters, digits and
+// ._:- and not starting with a dash.
+func isIface(s string) bool {
+	if s == "" || len(s) > 15 || s[0] == '-' {
+		return false
+	}
+	for _, r := range s {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+		case strings.ContainsRune("._:-", r):
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 func (c *Controller) captureFeed(ctx context.Context, out chan<- Event, r *http.Request, machine string) {
+	// All three of machine, iface and filter come off the URL, and this is a
+	// GET: any page can make a browser fetch it. The machine goes to Docker,
+	// which answers for every container on the host rather than only the
+	// lab's, so it has to be one of the lab's. And tcpdump reads options from
+	// anywhere on its command line, so a filter of `-w/some/path` was not a
+	// filter at all: it wrote a capture file wherever tcpdump's own user
+	// could. Measured, not assumed — `?capture=lab-vps&filter=-w/tmp/x.pcap`
+	// left /tmp/x.pcap on lab-vps, owned by tcpdump.
+	if _, ok := machineByID(machine); !ok {
+		emitNote(ctx, out, "capture", "no machine called "+machine+" in this lab, so there is nothing to listen to.")
+		return
+	}
+	iface, filter, why := captureArgs(q(r, "iface", ""), q(r, "filter", "udp port 41641"))
+	if why != "" {
+		emitNote(ctx, out, "capture", why)
+		return
+	}
 	if !c.lab.Running(ctx, machine) {
 		emitNote(ctx, out, "capture", machine+" is not running, so there is nothing to listen to.")
 		return
 	}
 
-	iface := q(r, "iface", "")
 	if iface == "" {
 		if machine == "evil-box" {
 			iface = c.ifaceOn(ctx, "evil-box", c.lab.IPOn(ctx, "evil-box", "lan-ubuntu"))
@@ -462,10 +514,11 @@ func (c *Controller) captureFeed(ctx context.Context, out chan<- Event, r *http.
 			iface = "eth0"
 		}
 	}
-	filter := q(r, "filter", "udp port 41641")
 
 	emitNote(ctx, out, "capture", fmt.Sprintf("%s # tcpdump -l -n -X -i %s '%s'", machine, iface, filter))
-	argv := []string{"tcpdump", "-l", "-n", "-X", "-i", iface, filter}
+	// `--` ends tcpdump's options, so what follows is read as the filter even
+	// if captureArgs ever lets something past that starts with a dash.
+	argv := []string{"tcpdump", "-l", "-n", "-X", "-i", iface, "--", filter}
 
 	err := c.lab.ExecStream(ctx, machine, argv, func(line string) {
 		emitLine(ctx, out, "packet", line)
@@ -485,6 +538,11 @@ var pathWords = []string{
 }
 
 func (c *Controller) logFeed(ctx context.Context, out chan<- Event, r *http.Request, machine string) {
+	// Off the URL and on to Docker, like the capture's machine above.
+	if _, ok := machineByID(machine); !ok {
+		emitNote(ctx, out, "logs", "no machine called "+machine+" in this lab.")
+		return
+	}
 	if !c.lab.Running(ctx, machine) {
 		emitNote(ctx, out, "logs", machine+" is not running.")
 		return

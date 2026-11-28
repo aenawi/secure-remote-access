@@ -49,7 +49,7 @@ The sandbox says one thing, the lab says another. Open an issue with
 
 Findings get a date and a version, not a verdict. Every entry in that section
 names what it was last measured against, because Headscale is pinned
-(`headscale/headscale:0.29.3`) and the tailscale client is not. A divergence is
+(`headscale/headscale:0.29.8`) and the tailscale client is not. A divergence is
 a fact with a date on it rather than a property of the world. Finding 1 is in
 that file precisely because it was once written without one.
 

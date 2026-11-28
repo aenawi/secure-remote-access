@@ -34,14 +34,22 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
+    # Each action is pinned to the commit its release tag points at, with the
+    # tag beside it. A tag can be moved after the fact and a commit cannot, and
+    # these three run with this repository's token. All three are node24
+    # builds: the v4/v5/v4 they replace were node20, which GitHub took off its
+    # runners on 2026-09-23.
     steps:
       - name: Check out
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Nothing here pushes, so the token is not left behind in .git.
+          persist-credentials: false
 
       # go.mod names the version, so this file does not have to hold a second
       # copy of it that can drift.
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: lab/control/go.mod
           cache-dependency-path: lab/control/go.sum
@@ -51,9 +59,12 @@ jobs:
       # right on a laptop and wrong here. CI is the one place it should never
       # skip, so it is installed explicitly.
       - name: Set up Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '22'
+          # There is no package.json and nothing to cache; v5 and later try by
+          # default.
+          package-manager-cache: false
 
       - name: make check
         run: make -C lab check
