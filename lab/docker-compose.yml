@@ -86,7 +86,12 @@ services:
 
   # ---- coordination server, and the lab's own DERP relay ------------------
   headscale:
-    image: headscale/headscale:0.29.3
+    # 0.29.8 rather than 0.29.3. By Headscale's own changelog, 0.29.6 and
+    # 0.29.7 are security releases, and 0.29.5 made removing an SSH rule revoke
+    # the access it granted. No config key, CLI flag or JSON field this lab
+    # uses changed in between, and the five scores in lab/README.md came out
+    # the same against it, check for check (2026-11-28, tailscale 1.104.7).
+    image: headscale/headscale:0.29.8
     container_name: headscale
     restart: unless-stopped
     command: ["serve"]

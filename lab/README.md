@@ -585,10 +585,14 @@ Closed ones stay in this file rather than being deleted: what was measured, and
 when, is worth more later than the fix that followed it.
 
 Everything in this section is an observation about one build of one stack.
-The coordination server is pinned (`headscale/headscale:0.29.3` in
+The coordination server is pinned (`headscale/headscale:0.29.8` in
 [`docker-compose.yml`](docker-compose.yml)) and the tailscale client is not: the
 machine image installs whatever `stable` holds when you build it, which was
-1.102.3 for the runs below. Each finding says what it was last measured against.
+1.102.3 for the runs below. Each finding says what it was last measured against,
+and most of them were measured before the pin moved from Headscale 0.29.3 to
+0.29.8. The five lab scores in the table were not: they were measured again on
+2026-11-28, against Headscale 0.29.8 and tailscale 1.104.7, and came out the
+same, check for check.
 A divergence is a fact with a date on it rather than a property of the world,
 and finding 1 is in this file precisely because it was once written without
 one.
