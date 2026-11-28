@@ -9,7 +9,11 @@ FROM ubuntu:24.04
 ENV DEBIAN_FRONTEND=noninteractive
 ENV LANG=C.UTF-8
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# `upgrade` as well as `install`: install brings what it installs up to date
+# and leaves alone what the base image already had, glibc among it, so those
+# were only as new as whichever ubuntu:24.04 this machine last pulled.
+RUN apt-get update && apt-get upgrade -y \
+ && apt-get install -y --no-install-recommends \
       ca-certificates curl gnupg \
  && curl -fsSL https://pkgs.tailscale.com/stable/ubuntu/noble.noarmor.gpg \
       -o /usr/share/keyrings/tailscale-archive-keyring.gpg \

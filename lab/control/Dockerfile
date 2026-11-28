@@ -16,7 +16,8 @@ RUN go mod download
 COPY . .
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /control .
 
-FROM gcr.io/distroless/static-debian12:latest
+# debian13, because static-debian12 stopped being rebuilt in September 2026.
+FROM gcr.io/distroless/static-debian13:latest
 COPY --from=build /control /control
 EXPOSE 8099
 ENTRYPOINT ["/control"]

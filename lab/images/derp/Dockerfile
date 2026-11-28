@@ -30,7 +30,11 @@ RUN GOBIN=/out go install tailscale.com/cmd/derper@v1.104.7
 
 FROM ubuntu:24.04
 ENV DEBIAN_FRONTEND=noninteractive
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# `upgrade` as well as `install`: install brings what it installs up to date
+# and leaves alone what the base image already had, glibc among it, so those
+# were only as new as whichever ubuntu:24.04 this machine last pulled.
+RUN apt-get update && apt-get upgrade -y \
+ && apt-get install -y --no-install-recommends \
       ca-certificates iproute2 iputils-ping \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=build /out/derper /usr/local/bin/derper
