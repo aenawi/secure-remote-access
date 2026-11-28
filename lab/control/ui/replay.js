@@ -180,7 +180,9 @@
         kind: d.kind || "",
         ok: !!res.ok,
         danger: !!res.danger,
-        rung: res.rung || 0,
+        /* A number or nothing. This came out of a file somebody handed
+           the reader, and the player writes it into the page. */
+        rung: Number(res.rung) || 0,
         rule: res.rule || "",
         why: res.why || "",
         from: res.from || "",

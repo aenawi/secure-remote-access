@@ -261,7 +261,7 @@
   function say(tone, msg, rung) {
     var v = $("#verdict");
     v.className = "verdict glass" + (tone ? " " + tone : "");
-    v.innerHTML = (rung ? '<b class="rung">rung ' + rung + " of 5</b> — " : "") + esc(msg);
+    v.innerHTML = (rung ? '<b class="rung">rung ' + esc(rung) + " of 5</b> — " : "") + esc(msg);
   }
 
   /* ============================================================
@@ -407,7 +407,7 @@
         '<span class="m-at mono">' + esc(fmt(m.at)) + "</span>" +
         '<span class="m-head">' + esc(head) + "</span>" +
         '<span class="m-kind mono">' + esc(m.kind) +
-        (m.rung ? " · rung " + m.rung : "") + "</span>" +
+        (m.rung ? " · rung " + esc(m.rung) : "") + "</span>" +
         '<span class="m-why">' + esc(m.why || m.rule || "") + "</span>" +
         "</button>";
     }).join("");
