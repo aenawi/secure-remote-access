@@ -625,7 +625,7 @@ document.documentElement.classList.add("js");
   function plain(h) { return String(h || "").replace(/<[^>]+>/g, "").replace(/&[a-z]+;/g, " "); }
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
   function extend(a, b) { var o = {}, k; for (k in a) o[k] = a[k]; for (k in b) o[k] = b[k]; return o; }
-  function times(n) { return n === 0 ? "zero times" : (n === 1 ? "once" : n + " times"); }
+  function times(n) { return n === 0 ? "zero times" : (n === 1 ? "once" : esc(n) + " times"); }
   function plural(n, w) { return n + " " + w + (n === 1 ? "" : "s"); }
   function ms(x) { return (x >= 10 ? String(Math.round(x)) : x.toFixed(2)) + " ms"; }
   function pad(s, n) { s = String(s); while (s.length < n) s += " "; return s; }
@@ -652,9 +652,30 @@ document.documentElement.classList.add("js");
     return { frames: frames, skipped: skipped };
   }
 
+  /* A recording is a file somebody hands the reader, and this page writes
+     what is in it into markup. So a Result's numbers are made numbers here,
+     once, and every string is escaped where it is written: the rule #90 gave
+     the lab's own player. The lab always writes these as numbers. Anything
+     else becomes 0, and a port that is not digits becomes no port. */
+  var NUMERIC = ["rung", "rttMs", "lossPct", "packets", "retransmits", "bytes"];
+  function cleanResult(r) {
+    NUMERIC.forEach(function (k) { if (k in r) r[k] = Number(r[k]) || 0; });
+    if (r.evidence && typeof r.evidence === "object") {
+      var e = {};
+      Object.keys(r.evidence).forEach(function (k) { e[k] = Number(r.evidence[k]) || 0; });
+      r.evidence = e;
+    } else delete r.evidence;
+    if (r.port != null) r.port = /^\d{1,5}$/.test(String(r.port)) ? String(r.port) : "";
+  }
+
   function buildRecording(parsed, source) {
     var frames = parsed.frames, by = {};
-    frames.forEach(function (f) { (by[f.type] || (by[f.type] = [])).push(f); });
+    frames.forEach(function (f) {
+      if ((f.type === "flow" || f.type === "verdict") && f.data && f.data.result) {
+        if (typeof f.data.result === "object") cleanResult(f.data.result); else f.data.result = null;
+      }
+      (by[f.type] || (by[f.type] = [])).push(f);
+    });
     Object.keys(by).forEach(function (k) { by[k].sort(function (a, b) { return a.at - b.at; }); });
     var hello = (by.hello || [])[0] || null;
     var ats = frames.map(function (f) { return f.at; });
@@ -1531,7 +1552,7 @@ document.documentElement.classList.add("js");
     }
     X.S.screens["evil-box"] = "run";
     X.step({ at: "evil", tone: "bad", title: "It records everything", term: theirs[0] ? { host: "evil-box", lines: [["cmd", theirs[0]]], type: true } : null,
-      text: "It records every packet " + who("lab-ubuntu") + " sends. By the end it has " + frames + "." });
+      text: "It records every packet " + who("lab-ubuntu") + " sends. By the end it has " + esc(frames) + "." });
     X.S.roads = ["leg", "pub:sniff"];
     X.S.screens["lab-ubuntu"] = "run";
     X.pkt("c", "pub:sniff", "cloudpub", { from: "laptop", tag: w1 });
@@ -2019,11 +2040,11 @@ document.documentElement.classList.add("js");
   function storyHTML(f) {
     var d = f.data, r = d.result || {}, nums = [];
     if (r.path) nums.push("path <b>" + esc(r.path) + "</b>");
-    if (r.rttMs > 0) nums.push("rtt <b>" + r.rttMs.toFixed(3) + " ms</b>");
-    if (r.packets) nums.push("packets <b>" + r.packets + "</b>");
-    if (r.bytes) nums.push("bytes <b>" + r.bytes + "</b>");
-    if (d.kind !== "set" && d.kind !== "preset" && r.rung) nums.push("rung <b>" + r.rung + "</b>");
-    Object.keys(r.evidence || {}).forEach(function (k) { nums.push(esc(k) + " <b>" + r.evidence[k] + "</b>"); });
+    if (r.rttMs > 0) nums.push("rtt <b>" + esc(r.rttMs.toFixed(3)) + " ms</b>");
+    if (r.packets) nums.push("packets <b>" + esc(r.packets) + "</b>");
+    if (r.bytes) nums.push("bytes <b>" + esc(r.bytes) + "</b>");
+    if (d.kind !== "set" && d.kind !== "preset" && r.rung) nums.push("rung <b>" + esc(r.rung) + "</b>");
+    Object.keys(r.evidence || {}).forEach(function (k) { nums.push(esc(k) + " <b>" + esc(r.evidence[k]) + "</b>"); });
     var title = d.kind === "probe" ? r.from + " → " + r.to + " :" + r.port : (d.kind === "action" ? ((metaById(rec.meta.attacks, d.id) || {}).label || d.id) : d.kind + " " + d.id);
     return '<div class="story"><div class="h"><b>' + esc(title) + "</b><span>" + esc(headOf(f)) + " · " + clock(f.at - rec.t0) + "</span></div>" +
       (r.rule ? '<div class="rule">' + esc(r.rule) + "</div>" : "") +
