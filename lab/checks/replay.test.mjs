@@ -155,6 +155,34 @@ test("the moments are the Results, with what ran beside them", () => {
   assert.equal(rec.moments[1].from, "lab-ubuntu");
 });
 
+/* A recording is a file somebody handed the reader, or a URL in ?src=, and
+   the player is served by the control server, so whatever it writes into the
+   page runs on the same origin as the API. Every other field of a moment
+   went through esc() on its way into the moment list; the rung went in raw. */
+test("a rung that is not a number does not reach the page as markup", () => {
+  const bad = { seq: 2, at: T0, type: "verdict",
+    data: { id: "x", kind: "action", result: { rung: "<img src=x onerror=alert(1)>", why: "w" } } };
+  const rec = LabReplay.parse(JSON.stringify(bad) + "\n");
+  assert.equal(rec.moments.length, 1);
+  assert.equal(rec.moments[0].rung, 0);
+  assert.equal(typeof rec.moments[0].rung, "number");
+});
+
+/* And both pages escape it where they write it, so a rung that reached them
+   some other way could not be markup either. */
+test("both pages escape the rung wherever they write it as HTML", () => {
+  /* `+ rung`, `+ res.rung`, `+ m.rung`, `+ c.rung`: every concatenation of a
+     rung into a string in these two files is markup, and has to go through
+     esc(). The one that is not markup, the focus label, reads `view.rung`
+     into textContent and is deliberately not matched. */
+  for (const page of ["lab/control/ui/app.js", "lab/control/ui/replay-app.js"]) {
+    const raw = read(page).split("\n")
+      .map((line, i) => (i + 1) + ": " + line.trim())
+      .filter((line) => /\+\s*(?:res\.|m\.|c\.)?rung\b/.test(line));
+    assert.deepEqual(raw, [], page + " writes a rung into markup without esc()");
+  }
+});
+
 test("a page payload rides in the first line, so the file needs no server", () => {
   const rec = LabReplay.parse(FILE);
   assert.ok(rec.page, "a recording with no page cannot draw a board");

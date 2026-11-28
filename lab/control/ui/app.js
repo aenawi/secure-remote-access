@@ -490,7 +490,7 @@
        the whole class list to change the tone took the material off with it
        and left the sentence lying directly on the board. */
     v.className = "verdict glass" + (tone ? " " + tone : "");
-    v.innerHTML = (rung ? '<b class="rung">rung ' + rung + " of 5</b> — " : "") + esc(msg);
+    v.innerHTML = (rung ? '<b class="rung">rung ' + esc(rung) + " of 5</b> — " : "") + esc(msg);
   }
 
   /* ---- panels ------------------------------------------------------
@@ -867,7 +867,7 @@
     el.className = "trace " + tone;
     el.innerHTML =
       '<div class="title">' + esc(title || res.rule || "") + "</div>" +
-      (head ? '<div class="head">' + esc(head) + " · rung " + res.rung + " of 5</div>" : "") +
+      (head ? '<div class="head">' + esc(head) + " · rung " + esc(res.rung) + " of 5</div>" : "") +
       '<div class="why">' + esc(res.why) + "</div>" +
       (res.rule && title ? '<div class="head">' + esc(res.rule) + "</div>" : "") +
       (nums.length ? '<div class="nums">' + esc(nums.join("  ·  ")) + "</div>" : "") +
@@ -937,7 +937,7 @@
           (c.stuck ? ' <span class="tag">' +
             (c.pass ? "cannot fail here" : "cannot pass here") + "</span>" : "") + "</div>" +
           '<div class="why">' + esc(c.pass ? c.why : c.fail) + "</div>" +
-          (c.rule ? '<div class="rule">' + (c.rung ? "rung " + c.rung + " · " : "") + esc(c.rule) + "</div>" : "") +
+          (c.rule ? '<div class="rule">' + (c.rung ? "rung " + esc(c.rung) + " · " : "") + esc(c.rule) + "</div>" : "") +
           "</div></div>";
       });
     });
