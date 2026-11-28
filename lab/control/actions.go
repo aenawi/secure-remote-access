@@ -185,6 +185,31 @@ func joinCmd(m string) string {
 
 var errUnknownPath = fmt.Errorf("unknown switch")
 
+// machineInPath returns the machine a switch path names. Two families of path
+// carry one, machines.<id>.<field> and links.<id>.<field>, and the id is
+// everything between the family and the last dot — which is exactly what each
+// case in Set trims it down to before handing it on.
+func machineInPath(path string) (string, bool) {
+	for _, family := range []string{"machines.", "links."} {
+		if rest, ok := strings.CutPrefix(path, family); ok {
+			if i := strings.LastIndex(rest, "."); i >= 0 {
+				return rest[:i], true
+			}
+			return rest, true
+		}
+	}
+	return "", false
+}
+
+func isGrant(key string) bool {
+	for _, g := range Grants {
+		if g.Key == key {
+			return true
+		}
+	}
+	return false
+}
+
 func (c *Controller) Set(ctx context.Context, path string, value any) Result {
 	// Start from the shared truth, not from whatever this process last thought.
 	// `docker compose --profile weak up` is a different process; without this,
@@ -192,6 +217,19 @@ func (c *Controller) Set(ctx context.Context, path string, value any) Result {
 	// stale policy over the one that was just applied.
 	c.loadDesired()
 	res := Result{OK: true, Rung: 0, Rule: path}
+
+	// The id in a machines.* or links.* path goes on to Docker as a container
+	// name, and Docker answers for every container on this host, not only the
+	// lab's. It used to go on unchecked, so a path naming some other project's
+	// database would stop it. Nothing is started, stopped or exec'd into until
+	// the name is one of the lab's own.
+	if id, named := machineInPath(path); named {
+		if _, ok := machineByID(id); !ok {
+			res.OK = false
+			res.Why = "no machine called " + id + " in this lab"
+			return res
+		}
+	}
 
 	boolOf := func() bool {
 		switch v := value.(type) {
@@ -259,11 +297,24 @@ func (c *Controller) Set(ctx context.Context, path string, value any) Result {
 
 	// ---- tailnet policy -------------------------------------------------
 	case path == "acl.def":
-		c.with(func(s *State) { s.ACL.Def = strOf() })
-		return c.pushPolicy(ctx, res, "policy default action -> "+strOf())
+		// Written into the policy file as it arrives, so it is one of the two
+		// words the switch offers or it is nothing.
+		def := strOf()
+		if def != "deny" && def != "accept" {
+			res.OK = false
+			res.Why = "the default action is deny or accept, not " + def
+			return res
+		}
+		c.with(func(s *State) { s.ACL.Def = def })
+		return c.pushPolicy(ctx, res, "policy default action -> "+def)
 
 	case strings.HasPrefix(path, "acl.grants."):
 		k := strings.TrimPrefix(path, "acl.grants.")
+		if !isGrant(k) {
+			res.OK = false
+			res.Why = "no grant called " + k
+			return res
+		}
 		v := boolOf()
 		c.with(func(s *State) { s.ACL.Grants[k] = v })
 		return c.pushPolicy(ctx, res, "grant "+k+" -> "+strconv.FormatBool(v))
@@ -1257,6 +1308,15 @@ func (k knock) classify() (rung int, ok bool, rule, why string) {
 var rttRe = regexp.MustCompile(`= [\d.]+/([\d.]+)/`)
 var lossRe = regexp.MustCompile(`([\d.]+)% packet loss`)
 
+// isPort reports whether s is a TCP port written the plain way: digits only, no
+// sign, no leading zero, 1 to 65535. Strict on purpose, because the probe puts
+// it into two command lines and anything that is not exactly a number is not a
+// port the reader asked for.
+func isPort(s string) bool {
+	n, err := strconv.Atoi(s)
+	return err == nil && n >= 1 && n <= 65535 && strconv.Itoa(n) == s
+}
+
 func (c *Controller) Probe(ctx context.Context, from, to, port string) Result {
 	c.loadDesired()
 	res := Result{From: from, To: to, Port: port, Rung: 1}
@@ -1268,6 +1328,15 @@ func (c *Controller) Probe(ctx context.Context, from, to, port string) Result {
 		return res
 	}
 	_ = fm
+
+	// The port is the one field here that reaches a shell: both the capture and
+	// the knock below are command lines built with Sprintf. It used to go in as
+	// it arrived, so a "port" of `22; anything` ran `anything` as root on both
+	// machines. A port is a number or the probe does not start.
+	if !isPort(port) {
+		res.Why = "a port is a number from 1 to 65535, and " + strconv.Quote(port) + " is not one"
+		return res
+	}
 
 	// ---- rung 1 · is anything alive? -----------------------------------
 	if !c.lab.Running(ctx, from) {
