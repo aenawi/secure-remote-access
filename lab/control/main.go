@@ -162,7 +162,7 @@ func main() {
 
 	srv := &http.Server{
 		Addr:              *flagAddr,
-		Handler:           routes(ctl),
+		Handler:           guard(routes(ctl), *flagInsecure),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
@@ -620,7 +620,11 @@ func routes(c *Controller) http.Handler {
 	// a duplicate source — it is the same value marshalled twice — and it is
 	// what lets something that did not press the button see what the button
 	// did. See the top of feed.go.
-	mux.HandleFunc("/api/set", func(w http.ResponseWriter, r *http.Request) {
+	//
+	// All four are POST only. They used to answer any method, and guard.go is
+	// the reason that matters: what it lets through from a browser is the lab's
+	// own page, and the lab's own page only ever POSTs to these.
+	mux.HandleFunc("POST /api/set", func(w http.ResponseWriter, r *http.Request) {
 		m := body(r)
 		path := str(m, "path", "")
 		res := c.Set(r.Context(), path, m["value"])
@@ -629,7 +633,7 @@ func routes(c *Controller) http.Handler {
 		writeJSON(w, res)
 	})
 
-	mux.HandleFunc("/api/probe", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /api/probe", func(w http.ResponseWriter, r *http.Request) {
 		m := body(r)
 		res := c.Probe(r.Context(),
 			str(m, "from", "lab-ubuntu"), str(m, "to", "lab-vps"), str(m, "port", "22"))
@@ -638,7 +642,7 @@ func routes(c *Controller) http.Handler {
 		writeJSON(w, res)
 	})
 
-	mux.HandleFunc("/api/action", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /api/action", func(w http.ResponseWriter, r *http.Request) {
 		m := body(r)
 		id := str(m, "id", "")
 		var res Result
@@ -653,7 +657,7 @@ func routes(c *Controller) http.Handler {
 		writeJSON(w, res)
 	})
 
-	mux.HandleFunc("/api/preset", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /api/preset", func(w http.ResponseWriter, r *http.Request) {
 		m := body(r)
 		id := str(m, "id", "")
 		res := c.ApplyPreset(r.Context(), id)
