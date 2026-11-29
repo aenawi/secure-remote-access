@@ -260,6 +260,9 @@ html.js .noscript { display: none; }
 .vbody .text { margin-top: 6px; }
 .tip { margin-top: 10px; padding: 9px 11px; border-radius: 10px; background: var(--bg-sunken); font-size: 14px; line-height: 1.45; }
 .tip b { display: block; font-size: 13px; color: var(--text-muted); margin-bottom: 2px; }
+/* A command in a tip is short and stays whole: broken after its hyphen,
+   `-p 127.0.0.1:8080:80` reads as a dash and a stray `p`. */
+.tip code { background: var(--bg-code); padding: 1px 5px; border-radius: 5px; white-space: nowrap; }
 .vbtns { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
 
 /* The first thing anyone sees: one obvious button. */
@@ -969,6 +972,16 @@ document.documentElement.classList.add("js");
   }
   function cmdOn(r, host) { return cmdsOn(r, host)[0] || null; }
   function firstLine(raw) { return String(raw || "").split("\n")[0].trim(); }
+  /* What a Result's raw printed under its "host # command" line whose
+     command contains `word`, up to the next such line, blank lines left out. */
+  function rawUnder(raw, word) {
+    var out = [], mine = false;
+    String(raw || "").split("\n").forEach(function (l) {
+      if (/^[\w-]+ # /.test(l)) { mine = l.indexOf(word) >= 0; return; }
+      if (mine && l.trim()) out.push(l.replace(/\s+$/, ""));
+    });
+    return out;
+  }
   function waitOf(cmd) { var m = /-w\s*(\d+)/.exec(cmd || ""); return m ? +m[1] : 0; }
   function sawFrom(raw) { var m = /IP (\d+\.\d+\.\d+\.\d+)\.\d+ > /.exec(raw || ""); return m ? m[1] : null; }
   function nmapRows(raw) {
@@ -1089,6 +1102,11 @@ document.documentElement.classList.add("js");
       ROADS["relay:" + k] = { kind: "tunnel", a: s.m + " C400 " + y + " 470 112 645 112 C820 112 890 310 952 310", b: " L1214 310", st: extend(extend(s.st, { relay: [645, 112] }), IN_TUN) };
     });
     ROADS.leg = { kind: "leg", a: "M150 380 C176 382 192 400 208 400 C208 470 176 510 166 560", b: "", st: { laptop: [176, 384], tap: [208, 400], evil: [166, 560] } };
+    /* Docker's way in: evil-box's public road to the foot of the wall, then
+       the pipe E.docker draws, round the bottom of the wall to :8080. */
+    ROADS.dock = { kind: "public", b: "",
+      a: START["evil-box"].m + " C460 612 640 474 800 474 L1036 474 L1036 482 C1036 530 1046 536 1066 536 L1196 536 C1208 536 1214 530 1214 520 L1214 486",
+      st: { evil: [196, 612], evilnat: [278, 612], cloudpub: PUB_CLOUD[612], edge: [1036, 474], "sock:8080": [1214, 486] } };
   }
   function roadFor(from, path) {
     if (!START[from]) return null;
@@ -1540,7 +1558,7 @@ document.documentElement.classList.add("js");
      carries an id that survives the chapters being rebuilt around it. */
   function Story(ch, t) {
     this.ch = ch; this.n = 0; this.t = t; this.src = null; this.cnt = {};
-    this.S = { roads: [], packets: [], focus: [], gate: "", doorTs: "", doorPub: "", socks: {}, screens: {}, udp: null, tap: false, mapLines: false };
+    this.S = { roads: [], packets: [], focus: [], gate: "", doorTs: "", doorPub: "", socks: {}, screens: {}, udp: null, tap: false, docker: false, mapLines: false };
   }
   Story.prototype.step = function (o) {
     if (o.t != null) this.t = o.t;
@@ -1618,6 +1636,7 @@ document.documentElement.classList.add("js");
           } else V = shortProbeStory(X, m);
         } else if (m.data.id === "scan-public") V = scanStory(X, m, taught);
         else if (m.data.id === "sniff") V = sniffStory(X, m);
+        else if (m.data.id === "docker-bypass") V = dockerStory(X, m);
         else V = otherStory(X, m);
       }
       g.after.forEach(function (f) { X.src = srcOf(f); setupStep(X, f); });
@@ -2233,6 +2252,72 @@ document.documentElement.classList.add("js");
       extra: r.hex ? '<p class="note"><button type="button" class="linkbtn" data-act="packet">See a captured packet, decoded</button></p>' : "" };
   }
 
+  /* Chapter 08's trap. ufw says deny, and a port Docker published answers
+     anyway: the request is for a container, so the server forwards it, and
+     Docker's rules see forwarded packets before ufw's do. Every line on a
+     card comes from the Result: the trap, ufw's own words, the curl and
+     its answer. */
+  function dockerStory(X, f) {
+    var r = f.data.result || {}, t = f.at, label = actionLabel(f.data.id);
+    var from = r.from || "evil-box", to = r.to || "lab-vps", me = STATION_OF[from] || "evil", port = String(r.port || "8080");
+    var onVps = cmdsOn(r, "lab-vps"), theirs = cmdsOn(r, from), addr = wanAddrOf(to, t);
+    var ufw = rawUnder(r.raw, "ufw status"), dash = -1;
+    ufw.forEach(function (l, i) { if (/^--/.test(l)) dash = i; });
+    var said = ufw.filter(function (l) { return /^(Status|Default):/.test(l); }).concat(dash >= 0 ? ufw.slice(dash + 1) : []);
+    var got = (/HTTP \d+/.exec(rawUnder(r.raw, "curl").join(" ")) || [])[0] || "";
+    var tip = "Publish container ports to the server only, like " + code("-p 127.0.0.1:" + port + ":80") + ", and reach them through your tailnet. " +
+              "Check from another machine, not with " + code("ufw status") + ".";
+    var extra = '<p class="note">Chapter 08 of the guide covers this trap, under <b>Docker bypasses UFW entirely</b>.</p>';
+    X.t = t;
+    X.S.focus = [from, ROUTER_OF[from], "internet", to];
+    X.S.roads = []; X.S.packets = []; X.S.gate = ""; X.S.doorTs = ""; X.S.doorPub = ""; X.S.socks = {};
+    if (neverRan(r)) return neverRanStory(X, r, me, label + ": it could not start", label + ", which never ran");
+    if (!r.ok && !r.danger) return neverRanStory(X, r, "docker", "The port could not be published", "A port that was never published");
+
+    X.S.docker = true;
+    X.step({ at: "docker", tone: "bad", title: "A container gets a public port",
+      term: onVps[0] ? { host: "lab-vps", lines: [["cmd", onVps[0]]], type: true } : null,
+      text: "A container on your server gets port " + esc(port) + " published to the internet. That is what " + code("docker run -p " + port + ":80") + " does. Docker writes its own firewall rules for it.",
+      note: "The lab's server runs no Docker. " + code("lab-docker-trap") + " writes the rules Docker writes, in the same order." });
+    X.step({ at: "wallpub", title: "The firewall still says no",
+      term: onVps[1] ? { host: "lab-vps", lines: [["cmd", onVps[1]]].concat(said.map(function (l) { return ["dim", l]; })) } : null,
+      text: "Ask the firewall, ufw. It turns away anything coming in that its rules don't allow." });
+
+    X.S.roads = ["dock"];
+    X.S.screens[from] = "run";
+    X.pkt("k", "dock", me, { tag: "knock :" + port, tone: "bad" });
+    X.step({ at: me, tone: "bad", title: "The attacker asks for port " + port,
+      term: theirs[0] ? { host: from, lines: [["cmd", theirs[0]]], type: true } : null,
+      text: "The attacker isn't in your tailnet. It asks " + (addr ? code(addr) : "your server's public address") + " for a web page on port " + esc(port) + ", like anyone on the internet could." });
+    X.pkt("k", "dock", "edge");
+    X.step({ at: "wallpub", tone: "bad", title: "It reaches the firewall",
+      text: "The request crosses the internet in the open, and arrives at your server's firewall." });
+    X.S.doorPub = "skip";
+    X.pkt("k", "dock", "sock:" + port, { tag: "" });
+    X.step({ at: "docker", tone: "bad", title: "Docker's rules go first",
+      text: "The request is for a container, so the server passes it on instead of taking it in. Packets passed on meet Docker's rules first, and they say yes. The firewall is never asked.",
+      note: "Passing a packet on is called forwarding." + (r.rule ? " The lab's rule: " + code(r.rule) + "." : "") });
+
+    if (!r.danger) {
+      X.S.socks["pub:" + port] = "silent";
+      X.S.screens[from] = "fail";
+      X.step({ at: "docker", tone: "ok", title: "Nobody answers", text: esc(firstSentence(r.why) || "Nothing answered on port " + port + ".") });
+      return { kind: "held", at: "docker", title: "The attacker gets nothing", tip: tip, extra: extra,
+        lesson: "Nothing answered on port " + esc(port) + " this time, though the port was still published round the firewall." };
+    }
+    X.S.socks["pub:" + port] = "bad";
+    X.step({ at: "docker", tone: "bad", title: "Port " + port + " answers",
+      text: "A web server in the container answers. The attacker is talking to your app, and the firewall never saw it." });
+    X.drop("k");
+    X.S.screens[from] = "ok";
+    X.pkt("r", "dock", me, { from: "sock:" + port, tag: got || "answer", tone: "bad" });
+    X.step({ at: me, tone: "bad", title: "The attacker gets the page",
+      term: { host: from, lines: [["cmd", theirs[0] || "curl"], ["bad", got || firstLine(r.raw)]] },
+      text: "The answer comes back the same way." + (/^HTTP 2/.test(got) ? " " + code(got) + " means: here is your page." : "") });
+    return { kind: "risk", at: "docker", title: "The firewall says no, and the port answers anyway", tip: tip, extra: extra,
+      lesson: "A port Docker publishes is open to the whole internet, even while ufw says deny." };
+  }
+
   /* The three actions that are not attacks, named the way the lab's own
      page names their buttons. */
   var ACTION_LABEL = { outage: "ssh and mosh, through a 20-second outage", "rotate-key": "Rotate the key", reset: "Reset everything" };
@@ -2261,7 +2346,7 @@ document.documentElement.classList.add("js");
      on screen. The story never moves these: they move because the lab
      reported them moving, and the ones that changed since the last picture
      pulse once. */
-  var envLax = false, envTap = false, envUdp = {}, shownFlat = null;
+  var envLax = false, envTap = false, envDocker = false, envUdp = {}, shownFlat = null;
   function applyEnv(st, pulse) { paintEnv(stateDataAt(st.t) || {}, pulse); }
   function on(n, yes) { if (n) n.classList.toggle("on", !!yes); }
   function fitText(t, fallback) { var w = 0; try { w = t.getComputedTextLength(); } catch (e) { w = 0; } return w || fallback; }
@@ -2343,7 +2428,8 @@ document.documentElement.classList.add("js");
     var down = !!s.vps && !v.ufwDefaultDeny;
     E.wall.classList.toggle("down", down);
     E.wallSub.textContent = down ? "ufw · off" : "ufw";
-    on(E.docker, v.dockerPublish);
+    envDocker = !!v.dockerPublish;
+    on(E.docker, envDocker);
     E.signs.style.visibility = s.vps ? "" : "hidden";
     setSign(E.psigns.pw, v.passwordAuth ? "passwords" : "keys only", v.passwordAuth, "PasswordAuthentication " + (v.passwordAuth ? "yes" : "no"));
     setSign(E.psigns.root, v.permitRoot ? "root" : "no root", v.permitRoot, "PermitRootLogin " + (v.permitRoot ? "yes" : "no"));
@@ -2466,6 +2552,7 @@ document.documentElement.classList.add("js");
     Object.keys(E.udps).forEach(function (id) { E.udps[id].classList.toggle("on", !!envUdp[id] || S.udp === id); });
     E.tap.classList.toggle("on", !!S.tap || envTap);
     E.leg.classList.toggle("on", !!S.tap || envTap);
+    E.docker.classList.toggle("on", !!S.docker || envDocker);
   }
   var GLYPH = { pass: "M-5 0.5 L-1.5 4 L5 -3.5", stop: "M-4 -4 L4 4 M4 -4 L-4 4", skip: "M-4.5 0 L4.5 0" };
   var CHKCLS = { pass: "ok", stop: "bad", skip: "skip" };
