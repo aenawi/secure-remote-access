@@ -98,8 +98,21 @@ func (c *Controller) policyHuJSON(acl ACLState) string {
 }
 
 // applyPolicy writes the policy and pushes it to the coordination server, which
-// distributes it to every node in seconds without anything restarting.
+// distributes it to every node in seconds without anything restarting. Only a
+// push that was taken is saved; one that was not puts the last saved policy
+// back, because that is still the one Headscale is enforcing.
 func (c *Controller) applyPolicy(ctx context.Context) error {
+	if err := c.sendPolicy(ctx); err != nil {
+		c.restoreDesired()
+		return err
+	}
+	c.saveDesired()
+	return nil
+}
+
+// sendPolicy writes the policy file and hands it to Headscale. What the lab then
+// remembers is applyPolicy's business.
+func (c *Controller) sendPolicy(ctx context.Context) error {
 	s := c.Snapshot()
 	body := c.policyHuJSON(s.ACL)
 	path := c.StateFile("policy.hujson")
@@ -113,7 +126,6 @@ func (c *Controller) applyPolicy(ctx context.Context) error {
 	if r.Code != 0 {
 		return fmt.Errorf("headscale policy set: %s", r.Out())
 	}
-	c.saveDesired()
 	return nil
 }
 

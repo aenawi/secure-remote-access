@@ -4,6 +4,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -290,6 +291,11 @@ type Controller struct {
 	page *Page
 
 	stateDir string
+	// desired.json as this process last read or wrote it, and the lock that
+	// keeps a read of it from landing in the middle of a write. loadDesired
+	// says why both exist.
+	desiredMu   sync.Mutex
+	desiredSeen []byte
 	// Held back until "tailnet lock" is turned off. An attacker with no key
 	// gets no session, which is the property the check is really about.
 	untrustedKey string
@@ -366,23 +372,52 @@ type desiredState struct {
 }
 
 func (c *Controller) saveDesired() {
+	c.desiredMu.Lock()
+	defer c.desiredMu.Unlock()
 	s := c.Snapshot()
 	b, err := json.MarshalIndent(desiredState{ACL: s.ACL, Tailcat: s.Tailcat}, "", "  ")
 	if err != nil {
 		return
 	}
-	_ = os.WriteFile(c.StateFile("desired.json"), b, 0o644)
+	if os.WriteFile(c.StateFile("desired.json"), b, 0o644) == nil {
+		c.desiredSeen = b
+	}
 }
 
-func (c *Controller) loadDesired() {
+// loadDesired takes desired.json when somebody else has written it since this
+// process last read or wrote it, and otherwise leaves the state alone.
+//
+// It used to take the file every time, and nearly everything calls it: every
+// Observe, so every page's feed every three seconds. A change this process was
+// part way through, made in memory and not yet saved, was then put back to its
+// own last save. Pressing Weak with a page open pushed Weak's policy to
+// Headscale; a read during the push restored the policy Reset had left; the
+// save after the push wrote that one down. Seen on 2026-11-29: the lab reported
+// default deny and two grants after Weak.
+//
+// The lock is for a read and a write in this process meeting half way, where
+// the file and desiredSeen would disagree for a moment and the read would take
+// the file it had just been written over by.
+func (c *Controller) loadDesired() { c.readDesired(false) }
+
+// restoreDesired takes desired.json whoever wrote it. It is for a change that
+// did not happen: a policy Headscale refused is not the lab's policy, and the
+// switches go back to the one it still has. They used to by accident, on the
+// next read.
+func (c *Controller) restoreDesired() { c.readDesired(true) }
+
+func (c *Controller) readDesired(always bool) {
+	c.desiredMu.Lock()
+	defer c.desiredMu.Unlock()
 	b, err := os.ReadFile(c.StateFile("desired.json"))
-	if err != nil {
+	if err != nil || (!always && bytes.Equal(b, c.desiredSeen)) {
 		return
 	}
 	var d desiredState
 	if err := json.Unmarshal(b, &d); err != nil || d.ACL.Grants == nil {
 		return
 	}
+	c.desiredSeen = b
 	c.with(func(s *State) {
 		s.ACL = d.ACL
 		// A file written before the tailcat panel existed has the zero value
