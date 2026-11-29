@@ -1114,6 +1114,12 @@ that changes is how the attacker got there. What it does not change is one byte
 of what follows: the frames are real, the capture is real, and the reason you
 cannot read them is real.
 
+The switch for it reads that route back from `lab-ubuntu` rather than
+remembering it. Stopping `evil-box` from the board hands the route back first,
+the way a café victim's stale entry for its gateway gives way to the real
+router. Stopped any other way, `evil-box` leaves the switch on, and turning it
+off puts `lab-ubuntu`'s own route back without it.
+
 ---
 
 ## Commands

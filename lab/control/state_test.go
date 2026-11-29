@@ -5,6 +5,9 @@ package main
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -320,5 +323,70 @@ func TestPresetsMatchWhatIsScored(t *testing.T) {
 		t.Fatal("the boot state scores 7 of 11 precisely because tailnet lock is on and " +
 			"public :22 is still open — that pair is finding 4, and the score moves if " +
 			"either half of it does")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Whether evil-box is on lab-ubuntu's segment
+//
+// The switch is drawn from lab-ubuntu's routing table. It used to be drawn from
+// desired.json, which brought it back as "on" from an earlier session with no
+// attacker running, and kept it "on" after Reset had put the route back.
+// ---------------------------------------------------------------------------
+
+func TestRoutesVia(t *testing.T) {
+	// evil-box's address on lab-ubuntu's segment, from docker-compose.yml.
+	const evil = "10.0.13.66"
+	for _, tc := range []struct {
+		name, out, addr string
+		want            bool
+	}{
+		// Verbatim from `ip -4 route show default` on lab-ubuntu, 2026-11-29,
+		// with the switch off and then on.
+		{"through its own router", "default via 10.0.13.254 dev eth0 \n", evil, false},
+		{"through evil-box", "default via 10.0.13.66 dev eth0 \n", evil, true},
+
+		{"an address that only starts the same way", "default via 10.0.13.6 dev eth0\n", evil, false},
+		{"no default route at all", "", evil, false},
+		{"a default route with no gateway", "default dev eth0 scope link\n", evil, false},
+		{"evil-box has no address on the segment", "default via 10.0.13.66 dev eth0\n", "", false},
+		{"the lowest metric is the one in use",
+			"default via 10.0.13.254 dev eth0 metric 10\ndefault via 10.0.13.66 dev eth0 metric 20\n", evil, false},
+		{"and the other way round",
+			"default via 10.0.13.66 dev eth0 metric 10\ndefault via 10.0.13.254 dev eth0 metric 20\n", evil, true},
+	} {
+		if got := routesVia(tc.out, tc.addr); got != tc.want {
+			t.Errorf("%s: routesVia(%q, %q) = %v, want %v", tc.name, tc.out, tc.addr, got, tc.want)
+		}
+	}
+}
+
+func TestDesiredFileDoesNotDecideTheSegment(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "desired.json")
+	// The shape a lab wrote before this change, with the segment switched on.
+	old := `{"acl": {"def": "accept", "grants": {"laptop": true, "roam": true}},
+		"segmentShared": true, "tailcat": {"host": "lab-ubuntu", "service": "ssh"}}`
+	if err := os.WriteFile(path, []byte(old), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	c := NewController(nil, dir)
+	c.loadDesired()
+	st := c.Snapshot()
+	if st.ACL.Def != "accept" {
+		t.Fatalf("the file was not read at all (acl.def = %q), so this proves nothing", st.ACL.Def)
+	}
+	if st.SegmentShared {
+		t.Error("desired.json said evil-box was on lab-ubuntu's segment and the lab took its word for it")
+	}
+
+	c.saveDesired()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "segmentShared") {
+		t.Errorf("desired.json is still written with segmentShared in it:\n%s", b)
 	}
 }
