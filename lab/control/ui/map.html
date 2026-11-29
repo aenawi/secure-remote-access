@@ -1063,7 +1063,6 @@ document.documentElement.classList.add("js");
     "lab-ubuntu": { m: "M150 366 L300 366", y: 366, st: { laptop: [196, 366], router: [278, 366] } },
     "lab-roam":   { m: "M80 112 L300 112",  y: 112, st: { phone: [140, 112], tower: [270, 112] } },
     "evil-box":   { m: "M150 612 L300 612", y: 612, st: { evil: [196, 612], evilnat: [278, 612] } },
-    "sniff":      { m: "M150 380 C176 382 192 400 208 400 C226 400 246 366 300 366", y: 366, st: { laptop: [176, 384], tap: [208, 400], router: [278, 368] } },
     /* The laptop while evil-box is in the middle: down evil-box's cable,
        through evil-box, and out through evil-box's own router, because
        that is where evil-box forwards what it is handed. */
@@ -1087,7 +1086,7 @@ document.documentElement.classList.add("js");
       var s = START[k], y = s.y;
       ROADS["tun:" + k] = { kind: "tunnel", a: s.m + TUN_TAIL[y], b: " L1214 310", st: extend(extend(s.st, { cloud: TUN_CLOUD[y] }), IN_TUN) };
       ROADS["pub:" + k] = { kind: "public", a: s.m + PUB_TAIL[y], b: " L1162 474", st: extend(extend(s.st, { cloudpub: PUB_CLOUD[y] }), IN_PUB) };
-      if (k !== "sniff") ROADS["relay:" + k] = { kind: "tunnel", a: s.m + " C400 " + y + " 470 112 645 112 C820 112 890 310 952 310", b: " L1214 310", st: extend(extend(s.st, { relay: [645, 112] }), IN_TUN) };
+      ROADS["relay:" + k] = { kind: "tunnel", a: s.m + " C400 " + y + " 470 112 645 112 C820 112 890 310 952 310", b: " L1214 310", st: extend(extend(s.st, { relay: [645, 112] }), IN_TUN) };
     });
     ROADS.leg = { kind: "leg", a: "M150 380 C176 382 192 400 208 400 C208 470 176 510 166 560", b: "", st: { laptop: [176, 384], tap: [208, 400], evil: [166, 560] } };
   }
@@ -2193,7 +2192,7 @@ document.documentElement.classList.add("js");
       X.S.focus = ["evil-box", "lab-ubuntu"]; X.S.tap = false;
       return neverRanStory(X, r, "evil", "The capture never started", "A capture that never started");
     }
-    X.S.focus = ["evil-box", "lab-ubuntu", "nat-ubuntu", "internet", "lab-vps"];
+    X.S.focus = ["evil-box", "lab-ubuntu", "nat-evil", "internet", "lab-vps"];
     X.S.roads = ["leg"]; X.S.tap = true; X.S.packets = []; X.S.gate = ""; X.S.doorTs = ""; X.S.doorPub = ""; X.S.socks = {};
     X.step({ at: "tap", tone: "bad", title: "The attacker gets in the middle",
       text: "The attacker's machine is plugged into your home network. The lab now sends " + who("lab-ubuntu") + "'s traffic through it, the way a fake Wi-Fi hotspot would." });
@@ -2204,20 +2203,22 @@ document.documentElement.classList.add("js");
     X.S.screens["evil-box"] = "run";
     X.step({ at: "evil", tone: "bad", title: "It records everything", term: theirs[0] ? { host: "evil-box", lines: [["cmd", theirs[0]]], type: true } : null,
       text: "It records every packet " + who("lab-ubuntu") + " sends. By the end it has " + esc(frames) + "." });
-    X.S.roads = ["leg", "pub:sniff"];
+    /* Each word takes the laptop's road while evil-box is in the middle,
+       and its copy stops at evil-box, where tcpdump keeps it. */
+    X.S.roads = ["pub:onpath"];
     X.S.screens["lab-ubuntu"] = "run";
-    X.pkt("c", "pub:sniff", "cloudpub", { from: "laptop", tag: w1 });
-    X.pkt("c2", "leg", "evil", { from: "laptop", tag: "" });
+    X.pkt("c", "pub:onpath", "cloudpub", { from: "laptop", tag: w1 });
+    X.pkt("c2", "pub:onpath", "evil", { from: "laptop", tag: "" });
     X.step({ at: "laptop", title: "You send a test word, unlocked", term: mine[0] ? { host: "lab-ubuntu", lines: [["cmd", mine[0]]], type: true } : null,
-      text: capFirst(who("lab-ubuntu")) + " sends a test word the ordinary way, outside the tunnel. On its way out it passes the attacker, who keeps a copy." });
+      text: capFirst(who("lab-ubuntu")) + " sends a test word the ordinary way, outside the tunnel. On its way out it goes through the attacker's machine, which keeps a copy, and leaves through the attacker's router." });
     X.drop("c");
     X.step({ at: "evil", tone: clear ? "bad" : "info", title: clear ? "The attacker reads it" : "The attacker can't find it",
       term: { host: "evil-box", lines: [["cmd", theirs[1] || "grep"], [clear ? "bad" : "dim", rawLine("cleartext")]] },
       text: "It searches its recording for the word, and finds it " + times(clear) + "." + (clear ? " Anything sent unlocked can be read." : "") });
     X.drop("c2");
-    X.S.roads = ["leg", "tun:sniff"];
-    X.pkt("w", "tun:sniff", "cloud", { from: "laptop", sealed: true, tag: "locked" });
-    X.pkt("w2", "leg", "evil", { from: "laptop", sealed: true, tag: "" });
+    X.S.roads = ["tun:onpath"];
+    X.pkt("w", "tun:onpath", "cloud", { from: "laptop", sealed: true, tag: "locked" });
+    X.pkt("w2", "tun:onpath", "evil", { from: "laptop", sealed: true, tag: "" });
     X.step({ at: "laptop", title: "Now a second word, through the tunnel", term: mine[1] ? { host: "lab-ubuntu", lines: [["cmd", mine[1]]], type: true } : null,
       text: "This time it goes through the tunnel, locked before it leaves the laptop. The attacker keeps a copy of this one too." });
     X.drop("w");
