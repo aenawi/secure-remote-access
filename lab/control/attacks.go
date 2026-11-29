@@ -440,8 +440,22 @@ func (c *Controller) atkReplay(ctx context.Context) Result {
 		}
 	}
 	iface := c.ifaceOn(ctx, "evil-box", c.lab.IPOn(ctx, "evil-box", "lan-ubuntu"))
+	// Only WireGuard data addressed to lab-vps goes back on the wire, because
+	// lab-vps's replay window is the one this attack asks and lab-vps's counter
+	// is the one it reads. The capture holds more than that: disco, STUN,
+	// handshakes, and the data lab-vps sent the other way. On 2026-11-29 a
+	// fresh capture held 85 frames on udp/41641 and 33 of them qualified.
+	// Replaying all 85 reported 1700 frames and credited the replay window with
+	// every one of them.
+	vpsWAN := c.lab.IPOn(ctx, "lab-vps", "wan")
+	if vpsWAN == "" {
+		res.Why = "lab-vps has no address on the public segment, so there is nothing to aim " +
+			"a replay at. Is it running?"
+		return res
+	}
+	pick := wgData + " and dst host " + vpsWAN
 	res.Cmds = []string{
-		"tcpdump -nr /tmp/cap.pcap -w /tmp/wg.pcap 'udp port 41641'   # on evil-box",
+		"tcpdump -nr /tmp/cap.pcap -w /tmp/wg.pcap '" + pick + "'   # on evil-box",
 		"cat /sys/class/net/tailscale0/statistics/rx_packets   # on lab-vps, before",
 		"tcpreplay -i " + iface + " --loop 20 /tmp/wg.pcap   # on evil-box",
 		"cat /sys/class/net/tailscale0/statistics/rx_packets   # on lab-vps, after",
@@ -449,9 +463,9 @@ func (c *Controller) atkReplay(ctx context.Context) Result {
 
 	before, _ := c.lab.Sh(ctx, "lab-vps", "cat /sys/class/net/tailscale0/statistics/rx_packets 2>/dev/null || echo 0")
 	out, _ := c.lab.Sh(ctx, "evil-box", fmt.Sprintf(
-		`tcpdump -nr /tmp/cap.pcap -w /tmp/wg.pcap 'udp port 41641' 2>/dev/null; `+
+		`tcpdump -nr /tmp/cap.pcap -w /tmp/wg.pcap '%s' 2>/dev/null; `+
 			`n=$(tcpdump -nr /tmp/wg.pcap 2>/dev/null | wc -l); echo "frames=$n"; `+
-			`tcpreplay -i %s --loop 20 /tmp/wg.pcap 2>&1 | tail -6`, iface))
+			`tcpreplay -i %s --loop 20 /tmp/wg.pcap 2>&1 | tail -6`, pick, iface))
 	time.Sleep(2 * time.Second)
 	after, _ := c.lab.Sh(ctx, "lab-vps", "cat /sys/class/net/tailscale0/statistics/rx_packets 2>/dev/null || echo 0")
 
@@ -464,13 +478,15 @@ func (c *Controller) atkReplay(ctx context.Context) Result {
 		fmt.Sprintf("\n\nlab-vps tailscale0 rx_packets: %d -> %d (delta %d)", b, a, a-b)
 
 	if replayed == 0 {
-		res.Why = "No WireGuard frames in the capture to replay. Run the capture first."
+		res.Why = "The capture holds no WireGuard data addressed to lab-vps, so there is " +
+			"nothing to replay. Run the capture again."
 		return res
 	}
 	res.OK = true
 	res.Rule = "the anti-replay window discarded them"
-	res.Why = fmt.Sprintf("%d frames put back on the wire, byte for byte valid, and lab-vps's "+
-		"tailnet interface moved by %d packets. The bytes were never the check that fails: "+
+	res.Why = fmt.Sprintf("%d copies of WireGuard data addressed to lab-vps put back on the "+
+		"wire, byte for byte valid, and lab-vps's tailnet interface moved by %d packets. "+
+		"The bytes were never the check that fails: "+
 		"WireGuard's counter for that session has already moved past them, so they land "+
 		"outside the replay window and are dropped before anything tries to decrypt them.",
 		replayed, a-b)
