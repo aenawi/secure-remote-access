@@ -240,6 +240,29 @@ func (l *Lab) IPOn(ctx context.Context, name, netSuffix string) string {
 	return ""
 }
 
+// PinnedIPOn is the address name holds on the network ending in netSuffix, or,
+// when it is stopped and holds none, the one compose pinned for it there with
+// ipv4_address. A route can still point at a machine that has stopped, and
+// IPOn alone cannot say whose address that route names.
+func (l *Lab) PinnedIPOn(ctx context.Context, name, netSuffix string) string {
+	insp, err := l.cli.ContainerInspect(ctx, l.name(name))
+	if err != nil || insp.NetworkSettings == nil {
+		return ""
+	}
+	for n, ep := range insp.NetworkSettings.Networks {
+		if !strings.HasSuffix(n, netSuffix) || ep == nil {
+			continue
+		}
+		if ep.IPAddress != "" {
+			return ep.IPAddress
+		}
+		if ep.IPAMConfig != nil {
+			return ep.IPAMConfig.IPv4Address
+		}
+	}
+	return ""
+}
+
 func (l *Lab) Networks(ctx context.Context, name string) map[string]*network.EndpointSettings {
 	insp, err := l.cli.ContainerInspect(ctx, l.name(name))
 	if err != nil || insp.NetworkSettings == nil {

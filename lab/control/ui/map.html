@@ -6,22 +6,30 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!--
-  The lab, step by step: a design proposal for lab/control/ui/hud.
+  The lab, step by step.
 
-  Open it by double-clicking. It works from file://, offline, with no build
-  step and no library, and it fetches nothing over the network.
+  Two ways to open it, one file:
 
-  It is not a model. It retells a recording of the lab's own wire
-  (/api/stream/hud), inlined at the bottom of this file. The recording was
-  made on 2026-11-28 from a throwaway copy of the lab
-  (docker compose -p srag-verify) running Headscale 0.29.3 and tailscale
-  1.104.7 on Docker 29.9.3. Drop any other `make record` file on the page, or
-  load one from "Details", to see that one instead.
+  - Double-click it. It works from file://, offline, with no build step and
+    no library, and it fetches nothing over the network. It retells a
+    recording of the lab's own wire (/api/stream/hud), inlined at the bottom
+    of this file, made on 2026-11-28 from a throwaway copy of the lab
+    (docker compose -p srag-verify) running Headscale 0.29.3 and tailscale
+    1.104.7 on Docker 29.9.3. Drop any other `make record` file on the page,
+    or load one from "Details", to see that one instead. The switches follow
+    the story and cannot change it.
 
-  Each step is one numbered card, pinned to the device where it happens.
-  The argument for that is below the story.
+  - Open http://localhost:8099/map.html with the lab up. The control server
+    embeds this file with the rest of ui/, and served from there the page
+    reads the live wire through feed.js and its switches post to the lab. It
+    has to be served from there: a page opened from disk is another site to
+    the lab, and guard.go refuses those on purpose.
+
+  It is not a model either way. Each step is one numbered card, pinned to the
+  device where it happens. Why it looks like this, and what is not settled
+  yet, is in lab/design/README.md.
 -->
-<title>The lab, step by step: a design proposal for the lab's board</title>
+<title>The lab, step by step</title>
 <style>
 *, *::before, *::after { box-sizing: border-box; }
 * { margin: 0; }
@@ -148,7 +156,7 @@ button, select, input { font: inherit; color: inherit; }
 
 /* ---- the frame ------------------------------------------------------ */
 /* Hidden until the script says it is running, so a page whose script was
-   switched off, blocked or broken shows the note and the argument. */
+   switched off, blocked or broken shows the note instead. */
 .app { display: none; }
 html.js .app {
   display: grid; height: 100vh; min-height: 660px;
@@ -215,7 +223,7 @@ html.js .noscript { display: none; }
 .card .checks li::before { content: "✓"; color: var(--ok); font-weight: 800; }
 .card .checks li.no::before { content: "✗"; color: var(--danger); }
 .card .progress { height: 4px; border-radius: 2px; background: var(--bg-sunken); margin-top: 12px; overflow: hidden; visibility: hidden; }
-.playing .card .progress { visibility: visible; }
+.playing .card .progress, .held .card .progress { visibility: visible; }
 .card .progress i { display: block; height: 100%; width: 100%; background: var(--accent); transform-origin: left center; transform: scaleX(0); }
 .linkbtn { border: 0; background: none; padding: 0; color: var(--accent-text); text-decoration: underline; cursor: pointer; font-size: 14px; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -279,7 +287,7 @@ html.js .noscript { display: none; }
 .segs button.on::before { background: var(--border-strong); }
 .segs button i { position: absolute; left: 0; right: 0; top: 9px; height: 6px; border-radius: 3px; background: var(--accent); transform-origin: left center; transform: scaleX(0); }
 .segs button.on i { transform: scaleX(1); }
-.playing .segs button.on i { transform: scaleX(0); }
+.playing .segs button.on i, .held .segs button.on i { transform: scaleX(0); }
 .bar .count { font-family: var(--mono); font-size: 13px; color: var(--text-muted); white-space: nowrap; }
 .dock { display: none; }
 
@@ -392,8 +400,6 @@ html.js .noscript { display: none; }
 .gate .booth { fill: url(#g-plastic); stroke: var(--plastic-edge); stroke-width: 1.2; }
 .gate .roof { fill: var(--tunnel); }
 .gate .win { fill: var(--screen); }
-.gate .clip { fill: var(--board-card); stroke: var(--board-muted); stroke-width: 1.2; }
-.gate .clipline { stroke: var(--board-muted); stroke-width: 1.4; stroke-linecap: round; }
 .gate .post { fill: var(--chassis); }
 .gate .arm { transform-box: fill-box; transform-origin: 50% 0; transition: transform .55s cubic-bezier(.3, .8, .3, 1); }
 .gate .s1 { fill: #ffffff; }
@@ -434,7 +440,7 @@ html.js .noscript { display: none; }
 .road .legline { stroke: var(--board-danger); stroke-width: 2.4; stroke-dasharray: 2 5; }
 .road .ctl { stroke: var(--tunnel); stroke-width: 2; stroke-dasharray: 2 6; }
 .cable { fill: none; stroke: var(--board-line); stroke-width: 2.5; stroke-linecap: round; }
-.leg { fill: none; stroke: var(--board-danger); stroke-width: 1.6; stroke-dasharray: 2 5; opacity: .5; }
+.leg { fill: none; stroke: var(--board-danger); stroke-width: 1.8; stroke-dasharray: 2 5; opacity: 0; transition: opacity .35s; }
 .radio { fill: none; stroke: var(--board-muted); stroke-width: 1.6; stroke-dasharray: 1 5; stroke-linecap: round; }
 
 .pkt .env { fill: #fffdf6; stroke: #3b4250; stroke-width: 1.4; }
@@ -476,15 +482,218 @@ html.js .noscript { display: none; }
 .scene .dim { opacity: .24; }
 .scene .here { filter: drop-shadow(0 0 9px color-mix(in srgb, var(--board-accent) 60%, transparent)); }
 
-/* ---- the argument ----------------------------------------------------- */
-.argument { max-width: 572px; margin: 0 auto; padding: 56px 20px 80px; }
-.argument h2 { font-size: 22px; line-height: 1.3; margin: 40px 0 8px; text-wrap: balance; }
-.argument h2:first-child { margin-top: 0; }
-.argument p { margin-bottom: 10px; text-wrap: pretty; }
-.argument p.claim { font-size: 17px; font-weight: 600; line-height: 1.45; text-wrap: balance; }
-.argument ul { padding-left: 20px; margin-bottom: 10px; }
-.argument li { margin-bottom: 6px; text-wrap: pretty; }
-.noscript { padding: 18px; margin: 18px; border: 1px dashed var(--border-strong); border-radius: var(--radius); }
+/* What is set, drawn on the part it changes. Each of these reads the
+   state standing at the step on screen, so a recording and the lab draw
+   them the same way. */
+.envp { opacity: 0; visibility: hidden; transition: opacity .35s, visibility 0s linear .35s; }
+.envp.on { opacity: 1; visibility: visible; transition: opacity .35s; }
+.leg.on { opacity: 1; }
+.key .bow, .key .blade { fill: #f5b83d; stroke: #7c4a03; stroke-width: 1.2; }
+.key .hole { fill: var(--scene); stroke: #7c4a03; stroke-width: 1; }
+.key .stamp circle { fill: var(--board-danger); stroke: var(--scene); stroke-width: 2; }
+.key .stamp path { fill: none; stroke: #fff; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.key text, .tcrelay text, .docker-l { font-family: var(--mono); font-size: 11px; font-weight: 700; text-anchor: middle; }
+.key text { fill: var(--board-danger); }
+.ltag rect { fill: var(--board-card); stroke: var(--board-warn); stroke-width: 1.3; }
+.ltag text { font-family: var(--mono); font-size: 11px; font-weight: 700; fill: var(--board-warn); text-anchor: middle; }
+.ltag.cut rect { stroke: var(--board-danger); }
+.ltag.cut text { fill: var(--board-danger); }
+.cable.cut, .radio.cut { stroke: var(--board-danger); stroke-dasharray: 3 6; }
+.cable.lossy, .radio.lossy { stroke-dasharray: 7 4; }
+.clipb .paper { fill: #fbfaf5; stroke: #9aa3af; stroke-width: 1.2; }
+.clipb .clamp { fill: var(--chassis); }
+.clipb text { font-family: var(--mono); font-size: 11px; fill: #1f2733; }
+.clipb .dot { fill: none; stroke: #9aa3af; stroke-width: 1.4; }
+.clipb .g.on .dot { fill: #15803d; stroke: #15803d; }
+.clipb .g.on.danger .dot { fill: #b91c1c; stroke: #b91c1c; }
+.clipb .g.on.danger text { fill: #b91c1c; font-weight: 700; }
+.clipb .g:not(.on) text { fill: #8b94a3; }
+.clipb .rule { stroke: #e3ded2; stroke-width: 1; }
+.clipb .hd { font-family: var(--sans); font-size: 12.5px; font-weight: 800; fill: #111827; }
+.bdg circle { fill: var(--board-card); stroke: var(--board-muted); stroke-width: 1.3; stroke-dasharray: 2 2; }
+.bdg path { fill: none; stroke: var(--board-muted); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.bdg text { font-family: var(--mono); font-size: 8.5px; font-weight: 800; fill: var(--board-muted); text-anchor: middle; }
+.bdg .fillb { fill: var(--board-muted); stroke: none; }
+.bdg.on .fillb { fill: var(--board-card); }
+.bdg.on circle { fill: var(--board-accent); stroke: var(--board-accent); stroke-dasharray: none; }
+.bdg.on path { stroke: var(--board-card); }
+.bdg.on text { fill: var(--board-card); }
+.wall.down .bricks, .wall.down .slab { opacity: .13; stroke-dasharray: 3 3; }
+.wall.down .jamb { opacity: 0; }
+.docker-p { fill: none; stroke: #2496ed; stroke-width: 3; stroke-dasharray: 7 4; stroke-linecap: round; stroke-linejoin: round; }
+.docker-l { fill: #2496ed; }
+.sock.dk rect { stroke: #2496ed; }
+.sock.gone rect { fill: transparent; stroke: #5b6472; stroke-dasharray: 3 3; }
+.sock.gone text { fill: #5b6472; }
+.psign rect { fill: #10151c; stroke: #3d4757; stroke-width: 1; }
+.psign text { font-family: var(--mono); font-size: 10.5px; font-weight: 700; fill: #8d9aab; text-anchor: middle; }
+.psign.bad rect { fill: #991b1b; stroke: #fca5a5; }
+.psign.bad text { fill: #fff; }
+.tc-band { fill: none; stroke: #a855f7; stroke-opacity: .16; stroke-width: 14; stroke-linecap: round; }
+.tc-core { fill: none; stroke: #a855f7; stroke-width: 2.6; stroke-dasharray: 2 6; stroke-linecap: round; }
+.tclock .lb { fill: #f5b83d; stroke: #7c4a03; stroke-width: 1; }
+.tclock .sh { fill: none; stroke: #7c4a03; stroke-width: 1.8; }
+.tcrelay .box { fill: url(#g-chassis); stroke: var(--chassis-edge); stroke-width: 1.2; }
+.tcrelay .led { fill: #a855f7; }
+.tcrelay.idle .led { fill: var(--metal-lo); }
+.tcrelay text { fill: var(--board-text); }
+.tcrelay .tcsub { font-weight: 400; fill: var(--board-muted); }
+.tcaddr rect { fill: #450a0a; stroke: #f87171; stroke-width: 1; }
+.tcaddr text { font-family: var(--mono); font-size: 9.5px; font-weight: 700; fill: #fecaca; text-anchor: middle; }
+.layer-ghost { opacity: .34; pointer-events: none; }
+.layer-ghost .road { transition: none; }
+.pulse { animation: pulse 1.4s ease-out 1; }
+@keyframes pulse {
+  0%, 100% { filter: none; }
+  25% { filter: drop-shadow(0 0 6px var(--board-warn)) drop-shadow(0 0 2px var(--board-warn)); }
+}
+.ring { fill: none; stroke: var(--board-warn); stroke-width: 3; transform-box: fill-box; transform-origin: center; animation: ring 1.2s ease-out 1 forwards; pointer-events: none; }
+@keyframes ring { from { opacity: .95; transform: scale(.35); } to { opacity: 0; transform: scale(1.5); } }
+
+/* ---- the switches: one sheet, closed until asked for ----------------- */
+.top .mode { font-size: 13px; font-weight: 650; padding: 5px 11px; border-radius: 999px; border: 1px solid var(--border-strong); color: var(--text-muted); white-space: nowrap; align-self: center; }
+.top .mode.live { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, var(--border)); background: var(--ok-soft); }
+.top .mode.live::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); margin-right: 7px; vertical-align: 1px; }
+.top .mode.lost { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, var(--border)); background: var(--warn-soft); }
+.top .mode[hidden] { display: none; }
+.btn[aria-expanded="true"] { background: var(--accent-soft); border-color: var(--accent); }
+html.js .app.sheet-open { grid-template-columns: 348px minmax(0, 1fr); }
+.sheet { grid-area: toc; background: var(--bg-raised); border-right: 1px solid var(--border); overflow: auto; padding: 12px 12px 28px; min-height: 0; }
+.sheet[hidden] { display: none; }
+.app.sheet-open .toc { display: none; }
+.shead { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 4px 6px; }
+.shead b { font-size: 16px; }
+.sheet .why { font-size: 13.5px; line-height: 1.45; color: var(--text-muted); background: var(--bg-sunken); border-radius: 10px; padding: 9px 11px; margin: 4px 0 8px; text-wrap: pretty; }
+.sheet .why b { color: var(--text); }
+.sheet .why.live { background: var(--ok-soft); }
+.sheet .why.busy { background: var(--warn-soft); }
+.sheet details { border-top: 1px solid var(--border); }
+.sheet summary { cursor: pointer; font-weight: 700; font-size: 14.5px; padding: 9px 4px; list-style: none; display: flex; align-items: baseline; gap: 8px; }
+.sheet summary::-webkit-details-marker { display: none; }
+.sheet summary::before { content: "▸"; color: var(--text-faint); font-size: 12px; display: inline-block; transition: transform .2s; }
+.sheet details[open] > summary::before { transform: rotate(90deg); }
+.sheet summary .n { margin-left: auto; font-weight: 600; font-size: 12px; color: var(--warn); }
+.sheet .pnote { font-size: 13px; color: var(--text-muted); margin: -2px 6px 6px; text-wrap: pretty; }
+.sheet .warnbox { font-size: 13px; line-height: 1.45; background: var(--warn-soft); border-radius: 9px; padding: 8px 10px; margin: 2px 6px 8px; text-wrap: pretty; }
+.sheet .warnbox[hidden] { display: none; }
+.sheet .warnbox code { background: var(--bg-code); padding: 1px 5px; border-radius: 5px; }
+/* A whole command may wrap at its spaces; an address has none, so it
+   still never breaks. */
+.card .text code, .card .note code { white-space: normal; }
+.sheet .hr { height: 1px; background: var(--border); margin: 6px 6px; }
+.swr { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 10px; align-items: center; padding: 6px 6px; border-radius: 8px; }
+.swr:hover { background: var(--bg-sunken); }
+.swr .l { font-size: 14px; font-weight: 600; line-height: 1.3; min-width: 0; }
+.swr .l.mono { font-family: var(--mono); font-size: 12.5px; }
+.swr .s { grid-column: 1; font-size: 12.5px; color: var(--text-muted); line-height: 1.35; }
+.swr .ctl { grid-column: 2; grid-row: 1 / span 2; }
+.swr.danger .l { color: var(--danger); }
+/* Options can be long ("the tailnet address only"), so they go under their
+   label rather than squeezing it. */
+.swr.seg { grid-template-columns: minmax(0, 1fr); }
+.swr.seg .ctl { grid-column: 1; grid-row: auto; justify-self: start; justify-content: flex-start; margin-top: 5px; }
+.swr.dep-off { opacity: .42; }
+.swr.changed { background: var(--warn-soft); box-shadow: inset 3px 0 0 var(--warn); }
+.tg { appearance: none; -webkit-appearance: none; width: 38px; height: 22px; border-radius: 999px; background: var(--border-strong); position: relative; cursor: pointer; transition: background .2s; margin: 0; flex: none; }
+.tg::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: var(--bg-raised); transition: transform .2s; box-shadow: 0 1px 2px rgba(0, 0, 0, .3); }
+.tg:checked { background: var(--accent); }
+.swr.danger .tg:checked { background: var(--danger); }
+.tg:checked::after { transform: translateX(16px); }
+.tg:disabled { cursor: default; }
+.tg:focus-visible, .segc button:focus-visible, .act:focus-visible, .chip:focus-visible, .lk:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.segc { display: inline-flex; border: 1px solid var(--border-strong); border-radius: 8px; overflow: hidden; flex-wrap: wrap; justify-content: flex-end; }
+.segc button { border: 0; background: var(--bg-raised); padding: 4px 8px; font-size: 13px; cursor: pointer; }
+.segc button + button { border-left: 1px solid var(--border-strong); }
+.segc button.on { background: var(--accent); color: var(--bg-raised); font-weight: 650; }
+.segc button:disabled { cursor: default; }
+.lgrid { display: grid; grid-template-columns: minmax(0, 1fr) repeat(4, auto); gap: 5px 6px; align-items: center; margin: 2px 6px 8px; font-size: 13px; }
+.lgrid .h { font-size: 11.5px; color: var(--text-muted); text-align: center; }
+.lgrid .nm { font-family: var(--mono); font-size: 12.5px; }
+.lgrid select { border: 1px solid var(--border-strong); border-radius: 7px; background: var(--bg-raised); padding: 2px 3px; font-size: 12.5px; }
+.lk { border: 1px solid var(--border-strong); border-radius: 7px; background: var(--bg-raised); padding: 3px 7px; font-size: 12.5px; cursor: pointer; min-width: 52px; }
+.lk.on { color: var(--ok); }
+.lk.off { color: var(--danger); background: var(--danger-soft); border-color: color-mix(in srgb, var(--danger) 40%, var(--border)); }
+.lk:disabled, .lgrid select:disabled { cursor: default; }
+.lgrid .dep-off { opacity: .42; }
+.acts { display: grid; gap: 6px; margin: 2px 6px 8px; }
+.act { text-align: left; border: 1px solid var(--border); background: var(--bg-raised); border-radius: 10px; padding: 8px 10px; cursor: pointer; display: grid; gap: 1px; }
+.act b { font-size: 14px; }
+.act span { font-size: 12.5px; color: var(--text-muted); line-height: 1.35; }
+.act:hover:not(:disabled) { border-color: var(--accent); }
+.act.danger b { color: var(--danger); }
+.act.ok b { color: var(--ok); }
+.act.warn b { color: var(--warn); }
+.act.used { border-color: var(--accent); background: var(--accent-soft); }
+.act:disabled { cursor: default; }
+.act:disabled:not(.used) { opacity: .62; }
+.probe { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; margin: 2px 6px 8px; font-size: 14px; }
+.probe select { border: 1px solid var(--border-strong); border-radius: 8px; background: var(--bg-raised); padding: 4px 5px; font-size: 13px; max-width: 118px; }
+.probe .btn { padding: 5px 12px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 6px 10px; }
+.chip { border: 1px solid var(--border-strong); background: var(--bg-raised); border-radius: 999px; padding: 4px 10px; font-size: 13px; cursor: pointer; }
+.chip:hover:not(:disabled) { border-color: var(--accent); }
+.chip.used { border-color: var(--accent); background: var(--accent-soft); }
+.chip:disabled { cursor: default; }
+.chip:disabled:not(.used) { opacity: .62; }
+
+/* Play and pause on the card itself, where the eyes are. It shows what a
+   press would do: pause while the story plays, resume (play and pause
+   together) after a pause on this step, play otherwise. */
+.cplay { flex: none; margin-left: auto; align-self: flex-start; width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--border-strong); background: var(--bg-raised); color: var(--text); font-size: 12px; line-height: 1; cursor: pointer; display: grid; place-items: center; padding: 0; }
+.cplay:hover { border-color: var(--accent); }
+.cplay:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cplay .i-play, .cplay .i-resume { display: none; }
+.app:not(.playing) .cplay .i-pause { display: none; }
+.app:not(.playing):not(.held) .cplay .i-play { display: inline; }
+.app.held .cplay .i-resume { display: inline-flex; }
+.i-resume svg { display: block; }
+.bar .play .i-resume { display: inline-flex; vertical-align: -1px; margin-right: 2px; }
+.vband .cplay { margin-left: 8px; background: color-mix(in srgb, var(--bg-raised) 22%, transparent); border-color: color-mix(in srgb, var(--bg-raised) 50%, transparent); color: var(--bg-raised); }
+
+/* The sheet's readouts: what is set now, the audit, and the commands. */
+.nowbox { font-size: 13.5px; line-height: 1.45; background: var(--bg-sunken); border-radius: 9px; padding: 8px 10px; margin: 2px 6px 8px; text-wrap: pretty; }
+.nowbox b { color: var(--text); }
+.act .cur { display: none; font-size: 11px; font-weight: 700; color: var(--accent-text); background: var(--accent-soft); border-radius: 999px; padding: 1px 7px; margin-left: 6px; vertical-align: 1px; }
+.act.current { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+.act.current .cur { display: inline; }
+.sheet .rowbtns { display: flex; gap: 8px; flex-wrap: wrap; margin: 4px 6px 8px; }
+.audit-out { margin: 4px 6px 8px; font-size: 13.5px; }
+.audit-out .score { font-size: 20px; font-weight: 800; }
+.audit-out .group { font-weight: 700; margin: 10px 0 2px; font-size: 13px; color: var(--text-muted); }
+.audit-out .check { display: grid; grid-template-columns: 18px 1fr; gap: 6px; padding: 5px 0; border-bottom: 1px solid var(--border); }
+.audit-out .check .mark { font-weight: 800; }
+.audit-out .check.pass .mark { color: var(--ok); }
+.audit-out .check.fail .mark { color: var(--danger); }
+.audit-out .check .why { color: var(--text-muted); font-size: 12.5px; }
+.audit-out .check .rule { font-family: var(--mono); font-size: 11.5px; color: var(--text-faint); }
+.audit-out .tag { font-size: 11px; color: var(--warn); border: 1px solid currentColor; border-radius: 999px; padding: 0 6px; }
+.audit-out .hatch { background: var(--warn-soft); border-radius: 8px; padding: 7px 9px; margin: 6px 0; }
+.audit-out .hatch.is-bad { background: var(--danger-soft); }
+.scriptout { font-family: var(--mono); font-size: 12px; background: var(--bg-code); border-radius: 8px; padding: 8px 10px; margin: 4px 6px 6px; max-height: 260px; overflow: auto; white-space: pre; color: var(--text); }
+.top .safety { font-size: 13px; font-weight: 650; color: var(--danger); background: var(--danger-soft); border: 1px solid color-mix(in srgb, var(--danger) 40%, var(--border)); border-radius: 999px; padding: 5px 11px; cursor: pointer; white-space: nowrap; }
+.top .safety:hover { border-color: var(--danger); }
+.top a.btn { text-decoration: none; color: var(--text); }
+.drawer details.more { border-top: 1px solid var(--border); padding: 4px 0; }
+.drawer details.more > summary { cursor: pointer; font-size: 14px; font-weight: 650; color: var(--text-muted); margin: 8px 0; }
+.drawer .live-out { font-family: var(--mono); font-size: 11.5px; background: var(--bg-code); border-radius: 6px; padding: 8px 10px; max-height: 220px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-muted); margin: 6px 0; }
+.drawer .watch { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; color: var(--text); margin: 6px 0; }
+.drawer .help li { font-size: 14px; color: var(--text-muted); margin: 0 0 6px 18px; }
+.drawer .callout { border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--border)); background: var(--danger-soft); border-radius: 10px; padding: 9px 11px; margin: 10px 0; }
+.drawer .callout p { color: var(--text); margin: 0; }
+
+/* A press in the lab answers at once, with what was asked, before the
+   lab has answered. */
+.card.pending .num { background: var(--text-muted); }
+.card.pending .num::after { content: ""; width: 12px; height: 12px; border-radius: 50%; border: 2.5px solid currentColor; border-right-color: transparent; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.card.pending .progress { visibility: visible; }
+.card.pending .progress i { width: 34%; transform: none; animation: slide 1.3s ease-in-out infinite; }
+@keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+.vbtns .again { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 1px; }
+.vbtns .again small { font-size: 12px; font-weight: 500; opacity: .9; }
+
+.noscript { padding: 18px; margin: 18px auto; max-width: 620px; border: 1px dashed var(--border-strong); border-radius: var(--radius); }
+.noscript p + p { margin-top: 8px; color: var(--text-muted); }
 
 @media (max-width: 1080px) {
   html.js .app { display: flex; flex-direction: column; height: auto; min-height: 0; }
@@ -499,6 +708,10 @@ html.js .noscript { display: none; }
   .stage { flex: none; height: min(calc(56.25vw + 24px), 76vh); min-height: 220px; }
   .bar { flex-wrap: wrap; position: sticky; bottom: 0; z-index: 10; }
   .bar .where { order: 4; flex-basis: 100%; max-width: none; margin: 0; }
+  /* No column to give it here, so the sheet comes in over the page, and a
+     press closes it again so the step can be seen. */
+  .sheet { position: fixed; left: 0; top: 0; bottom: 0; width: min(380px, 100vw); z-index: 30; border-right: 1px solid var(--border); box-shadow: 10px 0 30px rgba(0, 0, 0, .18); }
+  .app.sheet-open .toc { display: block; }
 }
 .docked .dock { display: block; padding: 12px; background: var(--scene); border-top: 1px solid var(--border); }
 .docked .card { position: static; width: auto; max-width: none; box-shadow: none; }
@@ -507,19 +720,29 @@ html.js .noscript { display: none; }
 .docked .start { position: static; padding: 0 0 12px; }
 .docked .start .box { max-width: none; box-shadow: none; }
 @media (prefers-reduced-motion: reduce) {
-  .card, .card.show, .road, .chk, .wall .slab, .wall .jamb, .gate .arm, .scene [data-dev], .udp, .tap, .udp.on, .tap.on { transition: none; }
-  .card.verdict.show .vicon, .term .caret, .dev.res-run .cursor { animation: none; }
+  .card, .card.show, .road, .chk, .wall .slab, .wall .jamb, .gate .arm, .scene [data-dev], .udp, .tap, .udp.on, .tap.on, .envp, .envp.on, .tg, .tg::after { transition: none; }
+  .card.verdict.show .vicon, .term .caret, .dev.res-run .cursor, .card.pending .progress i, .card.pending .num::after { animation: none; }
+  .pulse { animation: none; filter: drop-shadow(0 0 4px var(--board-warn)); }
+  .ring { display: none; }
 }
 </style>
 </head>
 <body>
 
-<div class="noscript">This page retells a recording of the lab, step by step, and that needs JavaScript. The argument below reads fine without it.</div>
+<div class="noscript">
+  <p><b>The lab, step by step.</b> This page follows one command at a time, from the moment it starts to its answer, on drawings of the lab's machines. Served by the lab, it shows your lab as it happens and has its switches. Opened from disk, it retells a recording.</p>
+  <p>It needs JavaScript to do either. The lab's README explains what it shows, under <i>The map, step by step</i>.</p>
+</div>
 
 <div class="app" id="app">
   <header class="top">
-    <div class="title"><b>The lab, step by step</b><span>a proposal for <code>lab/control/ui/hud</code>, retelling a real recording</span></div>
+    <div class="title"><b>The lab, step by step</b><span id="subtitle">retelling a recording of the lab</span></div>
     <div class="tools">
+      <button type="button" class="safety" id="safety-btn" title="It is only safe because of where it is">read this first</button>
+      <span class="mode" id="mode" hidden></span>
+      <button type="button" class="btn" id="live-btn" hidden>Back to your lab</button>
+      <a class="btn" id="board-link" href="/" hidden title="The lab's main page: the board, its readouts and its guide">The board</a>
+      <button type="button" class="btn" id="sheet-btn" aria-expanded="false" aria-controls="sheet">Switches</button>
       <button type="button" class="btn" id="ground">Dark</button>
       <button type="button" class="btn" id="details-btn" aria-expanded="false" aria-controls="drawer">Details</button>
     </div>
@@ -528,19 +751,24 @@ html.js .noscript { display: none; }
   <nav class="toc" aria-label="Chapters">
     <h2>Chapters</h2>
     <ol id="toc"></ol>
-    <p class="hint">Each chapter follows one command from start to finish, and ends with a verdict.</p>
+    <p class="hint" id="toc-hint">Each chapter follows one command from start to finish, and ends with a verdict.</p>
   </nav>
+
+  <aside class="sheet" id="sheet" hidden aria-label="Switches">
+    <div class="shead"><b>Switches</b><button type="button" class="btn" id="sheet-close">Close</button></div>
+    <div id="sheet-body"></div>
+  </aside>
 
   <main class="stage" id="stage" aria-label="The lab">
     <svg class="scene" id="scene" viewBox="0 0 1280 720" preserveAspectRatio="xMidYMid meet" aria-hidden="true"></svg>
     <svg class="leaders" id="leaders" aria-hidden="true"></svg>
     <div class="card" id="card" role="group" aria-live="polite" aria-label="This step"></div>
     <div class="start" id="start" hidden>
-      <div class="box">
+      <div class="box" id="start-box">
         <h2>Follow one command, step by step</h2>
         <p>Eight short chapters, from a real recording of the lab. Each step is a numbered card, next to the device where it happens.</p>
-        <button type="button" class="btn primary bigplay" id="start-play">▶ Play the story</button>
-        <p class="small">Or go at your own pace with <b>Next</b>, or the → key.</p>
+        <button type="button" class="btn primary bigplay" data-act="play">▶ Play the story</button>
+        <p class="small">Or go at your own pace with <b>Next</b>, or the → key. <b>Switches</b> shows what was set at each step.</p>
       </div>
     </div>
   </main>
@@ -562,50 +790,6 @@ html.js .noscript { display: none; }
   <div id="drawer-body"></div>
   <input type="file" id="file" accept=".jsonl,.ndjson,.txt,application/json" hidden>
 </aside>
-
-<article class="argument">
-
-  <h2>What this is</h2>
-  <p class="claim">A proposal for how the lab's board should explain what it measures: follow one command, one numbered step at a time.</p>
-  <p>It retells a recording of the lab's own wire, so nothing here is modelled. Every device, road, rule and number on the page came off a container on 2026-11-28. Press <b>Play</b> and it runs by itself, or use <b>Next</b> and <b>Back</b>. The arrow keys and the space bar work too.</p>
-
-  <h2>Why this, after two tries</h2>
-  <p class="claim">The words now sit where the thing happens.</p>
-  <p>The first version was a dashboard, with a map, four panels, a ladder and a tape, all moving at once. Nobody could follow it. The second told a story one sentence at a time, but the sentence sat under the map, the devices were boxes, and the eye had to go back and forth between the two.</p>
-  <p>Now each step is a numbered card pinned to a device that looks like what it is: a laptop, a phone, a router, a server. The packet moves first, then its card appears. Every step leaves its number behind, so a finished chapter is a numbered trail from the command to its answer.</p>
-
-  <h2>Who it is for</h2>
-  <p class="claim">People who build apps with AI's help, and have never had to think about a firewall.</p>
-  <p>So the page leans on things they already know: a terminal, an envelope, a locked box, a guest list, a wall with doors. The real names (WireGuard, ufw, NAT) are there too, in smaller type, so the words match what they will meet in their own tools. Each chapter ends with a verdict and one line on what it means for their app.</p>
-
-  <h2>Every sentence comes from the recording</h2>
-  <p class="claim">The cards are templates, filled in from the lab's own results.</p>
-  <p>The command that ran, the road it took, the rule that let it in, the round trip, the scanner's table, the count of captured packets: each is a field the control server returned. Where the lab measured nothing, the card claims nothing. It says "port 22 answers", for example, rather than naming a program the lab never identified (issue #97). The "In your app" lines are advice rather than measurements, and they are labelled that way.</p>
-
-  <h2>The picture</h2>
-  <p class="claim">Every device is a service in <code>docker-compose.yml</code>, drawn as the thing it stands for.</p>
-  <p>The tunnel is a pipe from your device to Tailscale on the server, and the public road is plain. On the server, the three checks stand in the order a packet meets them: the guest list (the tailnet policy), the firewall, and the port. A stranger's road skips the guest list, because it never entered the tailnet. That is the main thing the picture is there to show.</p>
-
-  <h2>The switches come next</h2>
-  <p class="claim">Change one thing, run the same command again, and watch the trail change.</p>
-  <p>The lab's own page has five panels of switches (Machines, The network, Tailnet policy, The host and Tailcat), four ready-made setups (Day one, Typical, Weak and Hardened), a picker for any connection, and ten attacks. This page will have all of them, behind one button, so the map stays the main thing. They keep their names and their order, because they are drawn from the same list (<code>Panels</code> in <code>panels.go</code>), which the recording already carries.</p>
-  <p>Each switch shows up on the part it changes. The firewall rules are the doors in the wall, and the tailnet policy is the guest list. A machine you switch off goes grey and loses its road. Blocking UDP puts a stop sign on the road, and the envelope goes by the relay. A published Docker port is a gap round the wall, because ufw cannot see it. Tailcat is a tunnel that skips the guest list and the wall.</p>
-  <p>A flip is one numbered step: the card shows the command the lab ran, and the part it changed moves. Then <b>Run it again</b> sends the same command once more. The old trail stays on the map, faded, so you see where the new one goes instead.</p>
-  <p>That needs the lab. On a recording, like this one, the switches show what was set at each step and change with the story, but they cannot change it, because nothing on this page is modelled. Issue #98 tracks the work.</p>
-
-  <h2>What it would take</h2>
-  <p class="claim">The same story builder works live.</p>
-  <p>On the real board, every action already returns a Result. Turned into steps, it can play the moment the button is pressed, and the chapter list becomes the session's history. That includes the switches: <code>/api/set</code> and <code>/api/preset</code> answer with a Result, the same as a probe. The drawing is plain SVG. <code>hud/driver.js</code> talks to the board through four calls (<code>setState</code>, <code>probe</code>, <code>holding</code> and <code>report</code>), so a drawing like this can sit behind them.</p>
-
-  <h2>Not settled</h2>
-  <ul>
-    <li><b>Keep three.js or drop it.</b> This page does not need it.</li>
-    <li><b>The other attacks.</b> This page writes steps for probes, <code>scan-public</code> and <code>sniff</code>. The rest get a short card.</li>
-    <li><b>The pace.</b> Play waits longer for longer cards. It may still need a speed control.</li>
-    <li><b>Switches without the lab.</b> On a recording, they could ask chapter 14's sandbox what would happen, marked as the model's answer. That mixes the two halves this repository keeps apart, so it is not decided.</li>
-    <li><b>The audit.</b> Its eleven checks could become a chapter of eleven steps, or stay a table.</li>
-  </ul>
-</article>
 
 <script>
 document.documentElement.classList.add("js");
@@ -638,6 +822,27 @@ document.documentElement.classList.add("js");
   var KNOWN = ["hello", "state", "status", "netcheck", "stat", "verdict", "flow", "packet", "log", "note"];
   var rec = null, chapters = [], currentText = "";
 
+  /* Two sources, one story builder. On a recording the frames are a file.
+     In the lab they are the wire itself, arriving: the same envelopes
+     `make record` writes, so a session saved from here plays back as the
+     chapters that were watched. */
+  var LIVE_SOURCE = { name: "this-session.jsonl", note: "" };
+  var mode = "recording";
+  var live = {
+    ok: false,        /* a lab answered /api/meta, so this page is served by it */
+    meta: null,       /* /api/meta, until the wire's hello carries the same */
+    frames: [],       /* every envelope since this page connected */
+    seenEv: typeof WeakSet === "function" ? new WeakSet() : null,
+    state: null,      /* the newest state the lab reported: what the switches show */
+    busy: null,       /* the request in flight */
+    ownUntil: 0,      /* a story arriving before this answers this page's own press */
+    seen: -1,         /* the last story the viewer has been shown */
+    since: 0,
+    feedOk: false,
+    script: "", rules: "",
+    watch: { cap: false, logs: false }, lines: { cap: [], logs: [] }, release: {}
+  };
+
   function parseJSONL(text) {
     var frames = [], skipped = 0;
     String(text).split(/\r?\n/).forEach(function (line) {
@@ -666,13 +871,23 @@ document.documentElement.classList.add("js");
       r.evidence = e;
     } else delete r.evidence;
     if (r.port != null) r.port = /^\d{1,5}$/.test(String(r.port)) ? String(r.port) : "";
+    if (r.cmds != null) r.cmds = Array.isArray(r.cmds) ? r.cmds.map(String) : [];
+  }
+  /* What a switch asked for, off the same untrusted file: a bool, a number,
+     or a short string, or nothing at all. */
+  function cleanValue(v) {
+    if (typeof v === "boolean") return v;
+    if (typeof v === "number") return isFinite(v) ? v : undefined;
+    if (typeof v === "string" && v.length <= 64) return v;
+    return undefined;
   }
 
   function buildRecording(parsed, source) {
-    var frames = parsed.frames, by = {};
+    var frames = parsed.frames, by = Object.create(null);   /* keyed by a type a file chose */
     frames.forEach(function (f) {
       if ((f.type === "flow" || f.type === "verdict") && f.data && f.data.result) {
         if (typeof f.data.result === "object") cleanResult(f.data.result); else f.data.result = null;
+        if ("value" in f.data) { var cv = cleanValue(f.data.value); if (cv === undefined) delete f.data.value; else f.data.value = cv; }
       }
       (by[f.type] || (by[f.type] = [])).push(f);
     });
@@ -761,6 +976,25 @@ document.documentElement.classList.add("js");
   function rungOf(res) { return (res && res.rung) || 1; }
   function neverRan(res) { return !!res && !res.ok && !res.danger && rungOf(res) <= 1; }
 
+  /* A command is something that goes somewhere: a probe or an action. Two
+     of them are the same command when Run it again would send one as the
+     other. */
+  function isCommand(f) { var k = f && f.data && f.data.kind; return k === "probe" || k === "action"; }
+  function sigOf(f) {
+    var d = f.data, r = d.result || {};
+    return d.kind === "probe" ? "probe " + r.from + " " + r.to + " " + r.port : d.kind + " " + d.id;
+  }
+  function nextCommand(i) {
+    for (var j = i + 1; j < rec.stories.length; j++) if (isCommand(rec.stories[j])) return rec.stories[j];
+    return null;
+  }
+  /* A switch's value: what its verdict asked for, or, in a recording made
+     before verdicts carried one, what the state said afterwards. */
+  function valueOfSet(f, after) {
+    if (f.data && "value" in f.data) return f.data.value;
+    return after ? valueAt(after.data, f.data.id) : undefined;
+  }
+
   /* ================================================================
      2 · where everything stands. Positions are layout: the one thing
      on this page not read off the lab.
@@ -790,12 +1024,34 @@ document.documentElement.classList.add("js");
     wall:     { dev: "lab-vps",    at: [1070, 310], box: [1044, 282, 1096, 338], pin: [1104, 280] },
     wallpub:  { dev: "lab-vps",    at: [1070, 474], box: [1044, 446, 1096, 502], pin: [1104, 444] },
     sock:     { dev: "lab-vps",    at: [1162, 310], box: [1122, 206, 1260, 596], pin: [1162, 348] },
-    sockpub:  { dev: "lab-vps",    at: [1162, 474], box: [1122, 206, 1260, 596], pin: [1220, 474] },
+    sockpub:  { dev: "lab-vps",    at: [1162, 474], box: [1122, 206, 1260, 596], pin: [1188, 506] },
     server:   { dev: "lab-vps",    at: [1190, 380], box: [918, 196, 1262, 600],  pin: [1190, 196] },
-    tap:      { dev: "lab-ubuntu", at: [208, 400],  box: [188, 382, 228, 420],   pin: [208, 342] }
+    tap:      { dev: "lab-ubuntu", at: [208, 400],  box: [188, 382, 228, 420],   pin: [208, 342] },
+    /* Where the switches act, for the parts that are not a whole device. */
+    /* For these small parts the card points at an edge, so the end of its
+       leader does not sit on the words. */
+    list:     { dev: "lab-vps",    at: [934, 382],  box: [930, 332, 1054, 424],  pin: [918, 384] },
+    key:      { dev: "evil-box",   at: [229, 584],  box: [186, 562, 232, 608],   pin: [264, 548] },
+    linkU:    { dev: "lab-ubuntu", at: [162, 455],  box: [40, 446, 168, 464],    pin: [184, 455] },
+    linkR:    { dev: "lab-roam",   at: [154, 229],  box: [36, 221, 156, 237],    pin: [172, 229] },
+    linkV:    { dev: "lab-vps",    at: [1250, 614], box: [1120, 605, 1260, 623], pin: [1102, 614] },
+    udpV:     { dev: "lab-vps",    at: [880, 278],  box: [880, 260, 916, 296],   pin: [898, 242] },
+    docker:   { dev: "lab-vps",    at: [1120, 536], box: [1030, 482, 1252, 546], pin: [1010, 524] },
+    signs:    { dev: "lab-vps",    at: [1129, 392], box: [1128, 383, 1252, 401], pin: [1104, 392] },
+    tcrelay:  { dev: "derp",       at: [835, 54],   box: [800, 34, 872, 108],    pin: [892, 44] }
   };
   var DEVBOX = { "lab-ubuntu": ST.laptop.box, "nat-ubuntu": ST.router.box, "lab-roam": ST.phone.box, "nat-roam": ST.tower.box,
-                 "evil-box": ST.evil.box, "nat-evil": ST.evilnat.box, "headscale": ST.relay.box, "lab-vps": [918, 196, 1262, 600] };
+                 "evil-box": ST.evil.box, "nat-evil": ST.evilnat.box, "headscale": ST.relay.box, "lab-vps": [918, 196, 1262, 600],
+                 "derp": ST.tcrelay.box };
+  var LINK_ST = { "lab-ubuntu": "linkU", "lab-roam": "linkR", "lab-vps": "linkV" };
+  var LINKED = ["lab-ubuntu", "lab-roam", "lab-vps"];
+  /* Where tailcat's tunnel leaves each machine, and the road it takes to
+     its own relay: up and out like the tunnel, then over Headscale. */
+  var TC = {
+    "lab-ubuntu": { end: [176, 350], d: "M176 350 L296 350 C410 330 470 130 560 66 C620 36 730 40 806 52" },
+    "lab-roam":   { end: [130, 100], d: "M130 100 L296 100 C420 100 560 40 806 48" },
+    "lab-vps":    { end: [1240, 224], d: "M1240 224 C1252 120 1020 46 866 54" }
+  };
 
   /* The roads. A tunnel runs from a device to Tailscale on the server, and
      the plain line after the guest list is the inside of the server. */
@@ -888,10 +1144,13 @@ document.documentElement.classList.add("js");
   }
 
   function drawCables() {
-    el("path", { d: "M184 388 C200 388 214 380 232 378", "class": "cable" }, L.cables);
+    E.links = {};
+    E.links["lab-ubuntu"] = el("path", { d: "M184 388 C200 388 214 380 232 378", "class": "cable", "data-dev": "lab-ubuntu" }, L.cables);
     el("path", { d: "M184 638 C200 638 214 630 232 628", "class": "cable" }, L.cables);
-    el("path", { d: "M128 96 Q190 66 246 86", "class": "radio" }, L.cables);
-    el("path", { d: "M208 400 C208 470 176 510 166 560", "class": "leg", "data-dev": "evil-box" }, L.cables);
+    E.links["lab-roam"] = el("path", { d: "M128 96 Q190 66 246 86", "class": "radio", "data-dev": "lab-roam" }, L.cables);
+    /* evil-box's second cable, onto the home network: drawn only while the
+       lab has it there. */
+    E.leg = el("path", { d: "M208 400 C208 470 176 510 166 560", "class": "leg", "data-dev": "evil-box" }, L.cables);
   }
 
   function drawRoads() {
@@ -1033,12 +1292,14 @@ document.documentElement.classList.add("js");
     el("rect", { x: 1136, y: 294, width: 108, height: 32, rx: 7, "class": "plate" }, g);
     sock(g, "ts:22", 1162, 310, "22");
     sock(g, "ts:8080", 1214, 310, "8080");
-    for (var y = 362; y <= 414; y += 8) el("line", { x1: 1146, y1: y, x2: 1234, y2: y, "class": "grill" }, g);
+    for (var y = 342; y <= 374; y += 8) el("line", { x1: 1146, y1: y, x2: 1234, y2: y, "class": "grill" }, g);
+    /* The internet side mirrors the tailnet side: its name and address above
+       its plate, which leaves the space under the plate for Docker's pipe. */
+    txt(g, 1196, 425, "pk", "internet");
+    E.addr.pub = txt(g, 1196, 440, "pv", "203.0.113.11");
     el("rect", { x: 1136, y: 458, width: 108, height: 32, rx: 7, "class": "plate" }, g);
     sock(g, "pub:22", 1162, 474, "22");
-    txt(g, 1190, 509, "pk", "internet");
-    E.addr.pub = txt(g, 1190, 524, "pv", "203.0.113.11");
-    el("circle", { cx: 1240, cy: 535, r: 3, "class": "led" }, g);
+    el("circle", { cx: 1240, cy: 506, r: 3, "class": "led" }, g);
     txt(g, 1190, 576, "lbl halo", "Your server");
     txt(g, 1190, 593, "sub halo", "lab-vps");
   }
@@ -1051,22 +1312,20 @@ document.documentElement.classList.add("js");
     el("rect", { x: 932, y: 238, width: 40, height: 34, rx: 4, "class": "booth" }, g);
     el("path", { d: "M926 241 L952 223 L978 241 Z", "class": "roof" }, g);
     el("rect", { x: 940, y: 246, width: 24, height: 14, rx: 2, "class": "win" }, g);
-    el("rect", { x: 980, y: 230, width: 18, height: 24, rx: 2, "class": "clip" }, g);
-    el("rect", { x: 985, y: 227, width: 8, height: 5, rx: 1.5, "class": "post" }, g);
-    [237, 242, 247].forEach(function (y) { el("line", { x1: 984, y1: y, x2: 994, y2: y, "class": "clipline" }, g); });
     el("rect", { x: 999, y: 280, width: 10, height: 10, rx: 2, "class": "post" }, g);
     var arm = el("g", { "class": "arm" }, g);
+    E.gateArm = arm;
     for (var i = 0; i < 4; i++) el("rect", { x: 1001, y: 288 + i * 11.5, width: 6, height: 11.5, "class": i % 2 ? "s1" : "s2" }, arm);
     el("rect", { x: 1001, y: 288, width: 6, height: 46, rx: 1, "class": "armedge" }, arm);
-    txt(g, 952, 364, "lbl halo", "Guest list");
-    txt(g, 952, 381, "sub halo", "Tailscale");
   }
   /* ufw on the server: a wall with a door for the tailnet and a door for
      the internet. Which doors are open is read off the recorded state. */
   function drawWall() {
     var g = el("g", { "class": "wall", "data-dev": "lab-vps" }, L.parts);
     E.wall = g;
-    [[206, 297], [323, 461], [487, 546]].forEach(function (s) { el("rect", { x: 1058, y: s[0], width: 24, height: s[1] - s[0], "class": "bricks" }, g); });
+    /* It stops short of the floor, so Docker's pipe has somewhere to go
+       round it. */
+    [[206, 297], [323, 461], [487, 524]].forEach(function (s) { el("rect", { x: 1058, y: s[0], width: 24, height: s[1] - s[0], "class": "bricks" }, g); });
     [["ts", 310], ["pub", 474]].forEach(function (dd) {
       var y = dd[1], d = el("g", { "class": "door" }, g);
       el("rect", { x: 1058, y: y - 13, width: 24, height: 26, "class": "slab" }, d);
@@ -1077,7 +1336,7 @@ document.documentElement.classList.add("js");
       E.doors[dd[0]] = d;
     });
     txt(g, 1070, 568, "lbl halo", "Firewall");
-    txt(g, 1070, 585, "sub halo", "ufw");
+    E.wallSub = txt(g, 1070, 585, "sub halo", "ufw");
   }
   function drawChecks() {
     [["gate", 952, 253], ["ts", 1070, 284], ["pub", 1070, 448]].forEach(function (c) {
@@ -1088,22 +1347,173 @@ document.documentElement.classList.add("js");
     });
   }
   function drawFx() {
-    E.udp = el("g", { "class": "udp", transform: tr(210, 334) }, L.fx);
     var oct = [];
     for (var i = 0; i < 8; i++) { var a = Math.PI / 8 + i * Math.PI / 4; oct.push((i ? "L" : "M") + (Math.cos(a) * 18).toFixed(1) + " " + (Math.sin(a) * 18).toFixed(1)); }
-    el("path", { d: oct.join("") + "Z" }, E.udp);
-    txt(E.udp, 0, 4.5, null, "UDP");
+    /* One stop sign per machine, on the road out of it. */
+    E.udps = {};
+    Object.keys(UDP_AT).forEach(function (id) {
+      var g = el("g", { "class": "udp", transform: tr(UDP_AT[id][0], UDP_AT[id][1]), "data-dev": id }, L.fx);
+      el("path", { d: oct.join("") + "Z" }, g);
+      txt(g, 0, 4.5, null, "UDP");
+      el("title", null, g).textContent = "UDP port 41641 is dropped on " + id;
+      E.udps[id] = g;
+    });
     E.tap = el("g", { "class": "tap" }, L.fx);
     el("circle", { cx: 208, cy: 400, r: 10 }, E.tap);
     el("path", { d: "M201.5 400 Q208 393.5 214.5 400 Q208 406.5 201.5 400 Z M208 398.2 A1.8 1.8 0 1 0 208 401.8 A1.8 1.8 0 1 0 208 398.2" }, E.tap);
   }
 
+  /* The parts the switches change that are not a whole device. Each is
+     drawn once, hidden, and shown from the state standing at the step on
+     screen: see paintEnv. */
+  function drawEnv() {
+    var g, s;
+
+    /* The attacker's stolen node key, and the stamp a peer puts on it. */
+    E.key = g = el("g", { "class": "key envp", "data-dev": "evil-box" }, L.env);
+    el("title", null, g).textContent = "evil-box holds a node key";
+    el("circle", { cx: 196, cy: 584, r: 7.5, "class": "bow" }, g);
+    el("circle", { cx: 196, cy: 584, r: 2.6, "class": "hole" }, g);
+    el("path", { d: "M203 581.5 H228 V586.5 H224.5 V591.5 H220.5 V586.5 H217 V590 H213 V586.5 H203 Z", "class": "blade" }, g);
+    txt(g, 210, 606, null, "node key");
+    E.stamp = s = el("g", { "class": "stamp envp", transform: tr(196, 572) }, g);
+    el("circle", { r: 8 }, s);
+    el("path", { d: "M-3.6 0.3 L-1 2.9 L3.8 -2.6" }, s);
+    el("title", null, s).textContent = "and a peer accepted it";
+
+    /* A machine's link, written under its name when it is not plain. */
+    E.ltags = {};
+    LINKED.forEach(function (id) {
+      var at = ST[LINK_ST[id]].at, t = el("g", { "class": "ltag envp", transform: tr(at[0], at[1]), "data-dev": id }, L.env);
+      t._rect = el("rect", { x: -40, y: -9, width: 80, height: 18, rx: 9 }, t);
+      t._text = el("text", { x: 0, y: 4 }, t);
+      E.ltags[id] = t;
+    });
+
+    /* The guest list, under the booth: who is on it, and what happens to
+       anyone who is not. Its rows come from the grants in /api/meta. It is
+       the booth's label as well, so knocks waiting at the wall below it
+       have the space their tags need. */
+    E.list = g = el("g", { "class": "clipb", "data-dev": "lab-vps" }, L.env);
+    el("title", null, g).textContent = "The guest list: your tailnet policy, which Tailscale on the server checks";
+    el("rect", { x: 934, y: 339, width: 118, height: 84, rx: 4, "class": "paper" }, g);
+    el("rect", { x: 979, y: 335, width: 28, height: 7, rx: 2.5, "class": "clamp" }, g);
+    txt(g, 942, 356, "hd", "Guest list");
+    E.listBody = el("g", null, g);
+    E.listRows = Object.create(null);
+
+    /* Three badges on the booth's side: tailnet lock, key expiry, Tailscale
+       SSH. Beside it rather than under it, where a knock's tag goes. */
+    E.badges = {};
+    [["lock", 993, "Tailnet lock"], ["expiry", 1011, "Key expiry"], ["ssh", 1029, "Tailscale SSH"]].forEach(function (b) {
+      var gg = el("g", { "class": "bdg", transform: tr(b[1], 250), "data-dev": "lab-vps" }, L.env);
+      el("circle", { r: 7.5 }, gg);
+      if (b[0] === "lock") {
+        el("path", { d: "M-2.4 -0.8 V-2.4 A2.4 2.4 0 0 1 2.4 -2.4 V-0.8" }, gg);
+        el("rect", { x: -3.6, y: -1, width: 7.2, height: 5, rx: 1, "class": "fillb" }, gg);
+      } else if (b[0] === "expiry") {
+        el("path", { d: "M-3 -4 H3 M-3 4 H3 M-2.2 -4 L2.2 4 M2.2 -4 L-2.2 4" }, gg);
+      } else txt(gg, 0, 3, null, ">_");
+      gg._title = el("title", null, gg);
+      gg._name = b[2];
+      E.badges[b[0]] = gg;
+    });
+
+    /* Docker's port: a pipe round the bottom of the wall, to a socket ufw
+       never sees. */
+    E.docker = g = el("g", { "class": "envp", "data-dev": "lab-vps" }, L.parts);
+    el("path", { d: "M1036 482 C1036 530 1046 536 1066 536 L1196 536 C1208 536 1214 530 1214 520 L1214 486", "class": "docker-p" }, g);
+    txt(g, 1150, 529, "docker-l", "docker");
+    sock(g, "pub:8080", 1214, 474, "8080");
+    E.socks["pub:8080"].classList.add("dk");
+    el("title", null, g).textContent = "A container's port 8080, published by Docker's own firewall rules, round ufw";
+
+    /* Two signs on port 22: what sshd takes. */
+    E.psigns = {};
+    E.signs = el("g", { "data-dev": "lab-vps" }, L.env);
+    [["pw", 1162], ["root", 1224]].forEach(function (p) {
+      var gg = el("g", { "class": "psign", transform: tr(p[1], 392) }, E.signs);
+      gg._rect = el("rect", { x: -30, y: -8.5, width: 60, height: 17, rx: 4 }, gg);
+      gg._text = el("text", { x: 0, y: 3.8 }, gg);
+      gg._title = el("title", null, gg);
+      E.psigns[p[0]] = gg;
+    });
+
+    /* Tailcat: its own relay, which holds no policy and no keys, and a
+       tunnel from whichever machine runs it. */
+    E.tcRelay = g = el("g", { "class": "dev tcrelay idle", "data-dev": "derp" }, L.devs);
+    el("ellipse", { cx: 835, cy: 67, rx: 34, ry: 3, "class": "shadow" }, g);
+    el("rect", { x: 805, y: 42, width: 60, height: 22, rx: 4, "class": "box" }, g);
+    el("rect", { x: 812, y: 49, width: 22, height: 8, rx: 1.5, "class": "screen" }, g);
+    el("circle", { cx: 850, cy: 53, r: 2.4, "class": "led" }, g);
+    el("circle", { cx: 857, cy: 53, r: 2.4, "class": "led" }, g);
+    txt(g, 835, 82, null, "Tailcat relay");
+    E.tcSub = txt(g, 835, 96, "tcsub", "203.0.113.3");
+    E.tc = {};
+    Object.keys(TC).forEach(function (id) {
+      var gg = el("g", { "class": "envp", "data-dev": "derp" }, L.tubes);
+      el("path", { d: TC[id].d, "class": "tc-band" }, gg);
+      el("path", { d: TC[id].d, "class": "tc-core" }, gg);
+      el("title", null, gg).textContent = "tailcat's tunnel, from " + id + " to its own relay";
+      E.tc[id] = gg;
+    });
+    E.tcLock = g = el("g", { "class": "tclock envp", "data-dev": "derp" }, L.env);
+    el("path", { d: "M-3.6 0 V-3.2 A3.6 3.6 0 0 1 3.6 -3.2 V0", "class": "sh" }, g);
+    el("rect", { x: -5.5, y: -0.5, width: 11, height: 9, rx: 2, "class": "lb" }, g);
+    el("title", null, g).textContent = "--allow: one client key, and nobody else";
+    E.tcAddr = g = el("g", { "class": "tcaddr envp", transform: tr(104, 612), "data-dev": "evil-box" }, L.env);
+    g._rect = el("rect", { x: -50, y: -8, width: 100, height: 15, rx: 3 }, g);
+    g._text = el("text", { x: 0, y: 3.4 }, g);
+    el("title", null, g).textContent = "the tailcat address, on the attacker's screen";
+  }
+
+  /* The guest list's rows, from the grants this recording or this lab
+     declares. Short names, because the card and the sheet carry the long
+     ones. */
+  var SHORT = { "lab-ubuntu": "laptop", "lab-roam": "phone", "evil-box": "attacker", "lab-vps": "server" };
+  function catalogByTag(tag) {
+    var lists = [(rec && rec.meta && rec.meta.catalog) || [], (live.meta && live.meta.catalog) || []];
+    for (var j = 0; j < lists.length; j++) for (var i = 0; i < lists[j].length; i++) if (lists[j][i].tag === tag) return lists[j][i];
+    return null;
+  }
+  function grantWho(gr, short) {
+    if (!gr || gr.src === "*") return short ? "anyone" : "everyone";
+    var c = catalogByTag(gr.src);
+    return c ? (short ? SHORT[c.id] || c.id : whoP(c.id)) : String(gr.src).replace(/^tag:/, "");
+  }
+  function grantWhat(gr, short) {
+    if (!gr) return "";
+    var all = (gr.ports || []).some(function (p) { return p === "*"; });
+    if (short) return gr.dst === "*" || all ? "all" : ":" + (gr.ports || []).join(",");
+    var to = gr.dst === "*" ? "every machine" : (catalogByTag(gr.dst) ? whoP(catalogByTag(gr.dst).id) : String(gr.dst));
+    return (all ? "every port" : "port " + (gr.ports || []).join(", ")) + " on " + to;
+  }
+  function fillList() {
+    var meta = (rec && rec.meta && rec.meta.grants) ? rec.meta : (live.meta || {});
+    while (E.listBody.firstChild) E.listBody.removeChild(E.listBody.firstChild);
+    E.listRows = Object.create(null);
+    var rows = (meta.grants || []).slice(0, 4).map(function (gr) {
+      return { key: gr.key, text: (grantWho(gr, true) + " " + grantWhat(gr, true)).slice(0, 15), danger: !!gr.danger, title: gr.label || gr.key };
+    });
+    rows.push({ key: "def", text: "", danger: true, title: "Default action: what happens to anyone not on the list" });
+    rows.forEach(function (rw, i) {
+      var y = 370 + i * 12, r = el("g", { "class": "g" + (rw.danger ? " danger" : "") }, E.listBody);
+      el("line", { x1: 940, y1: y - 8.5, x2: 1046, y2: y - 8.5, "class": "rule" }, r);
+      el("circle", { cx: 946, cy: y - 3.6, r: 3.4, "class": "dot" }, r);
+      r._text = txt(r, 954, y, null, rw.text);
+      el("title", null, r).textContent = String(rw.title);
+      E.listRows[rw.key] = r;
+    });
+  }
+
   function buildScene() {
     buildRoadDefs();
     defs();
-    ["zones", "cables", "roads", "devs", "parts", "checks", "fx", "pins", "pkts"].forEach(function (k) { L[k] = el("g", { "class": "layer-" + k }, svg); });
+    ["zones", "cables", "tubes", "roads", "ghostRoads", "devs", "parts", "env", "checks", "fx", "ghostPins", "pins", "pkts", "rings"].forEach(function (k) { L[k] = el("g", { "class": "layer-" + k }, svg); });
+    L.ghostRoads.setAttribute("class", "layer-ghost");
+    L.ghostPins.setAttribute("class", "layer-ghost");
     L.measure = el("g", { opacity: 0 }, svg);
-    drawZones(); drawCables(); drawRoads(); drawDevices(); drawGate(); drawWall(); drawChecks(); drawFx();
+    drawZones(); drawCables(); drawRoads(); drawDevices(); drawGate(); drawWall(); drawChecks(); drawFx(); drawEnv();
   }
 
   /* ================================================================
@@ -1114,16 +1524,23 @@ document.documentElement.classList.add("js");
   var BADGE = { access: "Access", held: "Defence held", risk: "Risk", blocked: "Blocked", change: "Change", unclear: "Inconclusive" };
   var WHO = { "lab-ubuntu": "your laptop", "lab-roam": "your phone", "lab-vps": "your server", "evil-box": "the attacker" };
   function who(id) { return WHO[id] || code(id || "?"); }
+  function whoP(id) { return WHO[id] || String(id || "?"); }
   function routerName(id) { return { "lab-ubuntu": "your home router", "lab-roam": "the mobile network", "evil-box": "the attacker's router" }[id] || "its router"; }
 
+  /* Each step remembers which story made it (its index in rec.stories), so
+     the live page knows which steps the viewer has not been shown yet, and
+     carries an id that survives the chapters being rebuilt around it. */
   function Story(ch, t) {
-    this.ch = ch; this.n = 0; this.t = t;
+    this.ch = ch; this.n = 0; this.t = t; this.src = null; this.cnt = {};
     this.S = { roads: [], packets: [], focus: [], gate: "", doorTs: "", doorPub: "", socks: {}, screens: {}, udp: null, tap: false, mapLines: false };
   }
   Story.prototype.step = function (o) {
     if (o.t != null) this.t = o.t;
     var st = { n: o.numbered === false ? null : ++this.n, at: o.at || "server", title: o.title || "", text: o.text || "", note: o.note || "",
-               term: o.term || null, list: o.list || null, tone: o.tone || "info", verdict: o.verdict || null, t: this.t, scene: clone(this.S) };
+               term: o.term || null, list: o.list || null, tone: o.tone || "info", verdict: o.verdict || null, t: this.t, scene: clone(this.S),
+               src: this.src };
+    var c = this.cnt[this.src] = (this.cnt[this.src] || 0) + 1;
+    st.id = (st.verdict ? "v" : "s") + this.src + "." + c;
     this.ch.steps.push(st);
     return st;
   };
@@ -1132,10 +1549,10 @@ document.documentElement.classList.add("js");
     this.S.packets.forEach(function (p) { if (p.id === id) P = p; });
     if (!P) { P = { id: id }; this.S.packets.push(P); }
     o = o || {};
-    if (P.road !== road) { P.road = road; ["sealed", "tag", "tone", "off", "dx", "dy", "x"].forEach(function (k) { delete P[k]; }); }
+    if (P.road !== road) { P.road = road; ["sealed", "tag", "tone", "off", "dx", "dy", "x", "tagLeft"].forEach(function (k) { delete P[k]; }); }
     P.at = at;
     delete P.from;
-    ["from", "sealed", "tag", "tone", "off", "dx", "dy", "x"].forEach(function (k) { if (k in o) P[k] = o[k]; });
+    ["from", "sealed", "tag", "tone", "off", "dx", "dy", "x", "tagLeft"].forEach(function (k) { if (k in o) P[k] = o[k]; });
     return P;
   };
   Story.prototype.drop = function (id) { this.S.packets = this.S.packets.filter(function (p) { return p.id !== id; }); };
@@ -1151,10 +1568,18 @@ document.documentElement.classList.add("js");
 
   function buildChapters() {
     var groups = [], cur = null, pending = [];
-    rec.stories.forEach(function (f) {
+    rec.stories.forEach(function (f, i) {
       var d = f.data;
       if (d.kind === "set" || d.kind === "preset") {
-        if (cur && d.kind === "set" && !pending.length && reverts(f, cur)) { cur.after.push(f); return; }
+        /* A switch that puts back what a chapter changed ends that chapter,
+           when the next command is a different one. When it is the same
+           command again, the switch is what changed before the second run,
+           so it opens that chapter. With no command after it yet, it waits
+           as the next chapter's setup, which is where Run it again finds it. */
+        if (cur && d.kind === "set" && !pending.length && reverts(f, cur)) {
+          var nx = nextCommand(i);
+          if (nx && sigOf(nx) !== sigOf(cur.main[0])) { cur.after.push(f); return; }
+        }
         pending.push(f);
         return;
       }
@@ -1165,40 +1590,65 @@ document.documentElement.classList.add("js");
     });
     if (pending.length) groups.push({ setup: pending, main: [], after: [] });
     var taught = { tunnel: false, pub: false };
-    return groups.map(function (g, i) {
-      var ch = { index: i, steps: [], stories: g.setup.concat(g.main, g.after), title: "", badge: null, preset: null };
+    function srcOf(f) { return rec.stories.indexOf(f); }
+    var list = groups.map(function (g, i) {
+      var ch = { index: i, steps: [], stories: g.setup.concat(g.main, g.after), title: "", badge: null, preset: null,
+                 cmd: g.main[0] || null, sig: g.main[0] ? sigOf(g.main[0]) : null, ghost: null };
       var pre = g.setup.filter(function (f) { return f.data.kind === "preset"; })[0];
       ch.preset = pre ? metaById(rec.meta.presets, pre.data.id) : null;
       var first = g.setup[0] || g.main[0];
       var X = new Story(ch, first ? first.at : rec.t0), V = null, m = g.main[0];
-      g.setup.forEach(function (f) { setupStep(X, f); });
+      g.setup.forEach(function (f) { X.src = srcOf(f); setupStep(X, f); });
       if (m) {
+        X.src = srcOf(m);
+        ch.mainAt = ch.steps.length;
         if (m.data.kind === "probe") {
           var mr = m.data.result || {}, tun = mr.path === "direct" || mr.path === "relay";
-          V = probeStory(X, g.main, tun && !taught.tunnel, taught);
-          if (tun) taught.tunnel = true;
+          if (mr.to === "lab-vps" && START[mr.from]) {
+            V = probeStory(X, g.main, tun && !taught.tunnel, taught);
+            if (tun) taught.tunnel = true;
+          } else V = shortProbeStory(X, m);
         } else if (m.data.id === "scan-public") V = scanStory(X, m, taught);
         else if (m.data.id === "sniff") V = sniffStory(X, m);
         else V = otherStory(X, m);
       }
-      g.after.forEach(function (f) { setupStep(X, f); });
-      if (!V) V = { kind: "change", title: "A change", lesson: "The lab's settings changed, and nothing was probed afterwards.", tip: "", at: "server" };
+      g.after.forEach(function (f) { X.src = srcOf(f); setupStep(X, f); });
+      if (!V) {
+        var lastSt = ch.steps[ch.steps.length - 1] || {};
+        V = { kind: "change", title: g.setup.length === 1 && lastSt.title ? lastSt.title : "Some changes", at: lastSt.at || "server",
+              lesson: "The lab's settings changed, and nothing has run since." };
+      }
+      X.src = srcOf(ch.stories[ch.stories.length - 1]);
       ch.title = titleFor(g, V);
       ch.badge = { kind: V.kind, text: BADGE[V.kind] };
-      X.step({ numbered: false, at: V.at || "server", title: ch.title, text: V.lesson, tone: V.kind,
+      var vst = X.step({ numbered: false, at: V.at || "server", title: ch.title, text: V.lesson, tone: V.kind,
                verdict: { kind: V.kind, badge: BADGE[V.kind], title: ch.title, lesson: V.lesson, tip: V.tip || "", extra: V.extra || "" } });
+      /* Named after the chapter's first story, which does not change when
+         a story joins the chapter later, so a viewer on it stays on it. */
+      vst.id = "v" + srcOf(ch.stories[0]);
       return ch;
     });
+    /* The same command run twice in a row: the second chapter carries the
+       first one's trail, faded, so the difference is the picture. */
+    list.forEach(function (ch, i) {
+      if (!i || !ch.sig || list[i - 1].sig !== ch.sig) return;
+      ch.ghost = i - 1;
+      var st = ch.steps[ch.mainAt];
+      if (st) st.note = (st.note ? st.note + " " : "") + "The faded trail is chapter " + i + ", the same command before the change.";
+    });
+    return list;
   }
 
   /* A switch that puts back what a chapter changed is that chapter's
      ending, not the next one's setup. "Before" is the state standing after
-     the previous event, because an attack can change the lab on its way. */
+     the previous event, because an attack can change the lab on its way.
+     For the first chapter it is the last state before it began: the wire's
+     first state lands a moment after its hello, so there is none at t0. */
   function reverts(f, g) {
     var first = g.setup[0] || g.main[0], idx = rec.stories.indexOf(first);
-    var before = stateAt(idx > 0 ? rec.stories[idx - 1].at + 1 : rec.t0), after = stateAfterSet(f);
-    if (!before || !after) return false;
-    var b = valueAt(before.data, f.data.id), a = valueAt(after.data, f.data.id);
+    var before = stateAt(idx > 0 ? rec.stories[idx - 1].at + 1 : first.at - 1), after = stateAfterSet(f);
+    if (!before || (!after && !("value" in f.data))) return false;
+    var b = valueAt(before.data, f.data.id), a = valueOfSet(f, after);
     return b !== undefined && JSON.stringify(a) === JSON.stringify(b);
   }
   function mergeable(main, f) {
@@ -1235,22 +1685,150 @@ document.documentElement.classList.add("js");
     ];
   }
 
+  /* ---- a switch, as one step --------------------------------------
+     Its words come from the row the lab declares in Panels, its terminal
+     from the commands the lab says it ran, and where its card points from
+     the part of the drawing it changes. */
+  function metaNow() { return (rec && rec.meta && rec.meta.panels) ? rec.meta : (live.meta || (rec && rec.meta) || {}); }
+  function grantByKey(k) { var gs = metaNow().grants || []; for (var i = 0; i < gs.length; i++) if (gs[i].key === k) return gs[i]; return null; }
+  var LINKWORD = { up: "eth0", loss: "loss", delay: "delay", udpBlocked: "udp/41641" };
+  function rowFor(path) {
+    var found = null, m;
+    (metaNow().panels || []).forEach(function (p) { (p.rows || []).forEach(function (r) { if (r.p === path) found = r; }); });
+    if (found) return found;
+    if ((m = /^acl\.grants\.(.+)$/.exec(path)) && grantByKey(m[1])) { var g = grantByKey(m[1]); return { t: "toggle", p: path, label: g.label, sub: g.sub, danger: g.danger }; }
+    if ((m = /^links\.([^.]+)\.(up|loss|delay|udpBlocked)$/.exec(path))) return { t: "link", p: path, label: LINKWORD[m[2]] + " on " + m[1] };
+    return null;
+  }
+  function rowLabel(path) { var r = rowFor(path); return r && r.label ? r.label : path; }
+  function stationForPath(id) {
+    var m;
+    if ((m = /^machines\.([^.]+)\.online$/.exec(id))) return STATION_OF[m[1]] || "server";
+    if (/^machines\.evil-box\./.test(id)) return "key";
+    if (id === "segmentShared") return "tap";
+    if ((m = /^links\.([^.]+)\.udpBlocked$/.exec(id))) return m[1] === "lab-vps" ? "udpV" : (STATION_OF[m[1]] || "laptop");
+    if ((m = /^links\.([^.]+)\./.exec(id))) return LINK_ST[m[1]] || STATION_OF[m[1]] || "server";
+    if (id === "acl.def" || /^acl\.grants\./.test(id)) return "list";
+    if (/^acl\./.test(id)) return "gate";
+    if (id === "vps.allowPublic22") return "wallpub";
+    if (id === "vps.ufwDefaultDeny" || id === "vps.allowTailscale0") return "wall";
+    if (id === "vps.dockerPublish") return "docker";
+    if (id === "vps.sshdListen") return "sockpub";
+    if (id === "vps.passwordAuth" || id === "vps.permitRoot") return "signs";
+    if (id === "tailcat.shared") return "evil";
+    if (/^tailcat\./.test(id)) return "tcrelay";
+    return "server";
+  }
+  function focusForPath(id, s) {
+    var m;
+    if ((m = /^(?:links|machines)\.([^.]+)\./.exec(id))) return m[1] === "lab-vps" ? ["lab-vps", "internet"] : [m[1], ROUTER_OF[m[1]]];
+    if (id === "segmentShared") return ["lab-ubuntu", "nat-ubuntu", "evil-box"];
+    if (/^tailcat\./.test(id)) {
+      var h = (s && s.tailcat && s.tailcat.host) || "lab-ubuntu";
+      return ["derp", h, ROUTER_OF[h]].concat(id === "tailcat.shared" ? ["evil-box"] : []);
+    }
+    return ["lab-vps"];
+  }
+  function toneFor(id, v) {
+    var row = rowFor(id) || {}, m, on = v === true;
+    if ((m = /^acl\.grants\.(.+)$/.exec(id))) { var g = grantByKey(m[1]) || {}; return on ? (g.danger ? "bad" : "ok") : (g.danger ? "ok" : "warn"); }
+    if (row.danger) return on ? "bad" : "ok";
+    if (/^machines\.[^.]+\.online$/.test(id)) return on ? "info" : "warn";
+    if ((m = /^links\.[^.]+\.(up|loss|delay)$/.exec(id))) return m[1] === "up" ? (on ? "info" : "warn") : (+v > 0 ? "warn" : "info");
+    if (id === "acl.def") return v === "accept" ? "bad" : "ok";
+    if (/^acl\.(lock|expiry|ssh)$/.test(id)) return on ? "ok" : "warn";
+    if (id === "vps.ufwDefaultDeny") return on ? "ok" : "bad";
+    if (id === "vps.allowTailscale0") return on ? "ok" : "warn";
+    if (id === "vps.sshdListen") return v === "tailnet" ? "ok" : "warn";
+    if (id === "tailcat.allow") return on ? "ok" : "warn";
+    if (id === "tailcat.service") return v === "ssh" ? "warn" : "bad";
+    if (/^tailcat\./.test(id)) return "warn";
+    return "info";
+  }
+  /* The title (plain text) and the sentence under it (markup, escaped
+     here) for a switch going to v. */
+  function sayFor(id, v) {
+    var m, on = v === true, row = rowFor(id) || {}, sub = row.sub ? esc(capFirst(row.sub)) + "." : "";
+    if ((m = /^machines\.([^.]+)\.online$/.exec(id))) {
+      if (m[1] === "evil-box") return on ? ["The attacker's machine is switched on", "It sits on its own network, out on the internet."] : ["The attacker's machine is switched off", ""];
+      return on ? ["You switch " + whoP(m[1]) + " on", ""] : ["You switch " + whoP(m[1]) + " off", "A machine that is off can't send or answer anything."];
+    }
+    if (id === "machines.evil-box.onTailnet") return on ? ["You hand the attacker a node key", "As if one leaked from a backup. A node key is what a machine shows to join your tailnet."] : ["You take the attacker's key away", "It can't join your tailnet now."];
+    if (id === "machines.evil-box.signed") return on ? ["A peer accepts the attacker's key", sub] : ["Nobody vouches for the attacker's key", ""];
+    if ((m = /^links\.([^.]+)\.(up|loss|delay)$/.exec(id))) {
+      var w = whoP(m[1]);
+      if (m[2] === "up") return on ? ["You plug " + w + " back in", "Its network cable is back."] : ["You unplug " + w, "Its network cable is pulled out, so nothing goes in or out."];
+      if (m[2] === "loss") return +v > 0 ? ["You make " + w + "'s network lose packets", "It now drops " + (+v) + "% of what it sends, like a weak Wi-Fi signal."] : [capFirst(w) + "'s network stops losing packets", ""];
+      return +v > 0 ? ["You slow " + w + "'s network down", "Every packet now waits " + (+v) + " ms longer, like a link to the other side of the world."] : [capFirst(w) + "'s network is fast again", ""];
+    }
+    if (id === "acl.def") return v === "accept" ? ["The guest list lets anyone in", "Anyone in your tailnet who is not on the list gets in anyway. That's the default nobody meant to keep."]
+                                                : ["The guest list turns strangers away", "Anyone who is not on the list is turned away."];
+    if ((m = /^acl\.grants\.(.+)$/.exec(id))) {
+      var g = grantByKey(m[1]);
+      return on ? ["You put " + grantWho(g) + " on the guest list", "It may now reach " + esc(grantWhat(g)) + "." + (g && g.sub ? " " + esc(capFirst(g.sub)) + "." : "")]
+                : ["You take " + grantWho(g) + " off the guest list", "It may no longer reach " + esc(grantWhat(g)) + "."];
+    }
+    if (id === "acl.lock") return on ? ["You switch on tailnet lock", sub] : ["You switch off tailnet lock", "Without it, a key that leaks is enough to bring a new machine in."];
+    if (id === "acl.expiry") return on ? ["You switch on key expiry", sub] : ["You switch off key expiry", "A key now works forever, a stolen one too."];
+    if (id === "acl.ssh") return on ? ["You switch on Tailscale SSH", sub] : ["You switch off Tailscale SSH", "The tailnet checks the road, and SSH checks the login on its own."];
+    if (id === "vps.ufwDefaultDeny") return on ? ["You put the firewall up", "It now blocks anything it was not told to allow."] : ["You take the firewall down", "With nothing blocked by default, every port that answers can be reached."];
+    if (id === "vps.allowTailscale0") return on ? ["You open the tailnet door", "The firewall rule " + code("allow in on tailscale0") + " lets your own devices in."]
+                                                : ["You close the tailnet door", "The firewall now stops your tailnet too. If port 22 is shut to the internet as well, you have locked yourself out."];
+    if (id === "vps.dockerPublish") return on ? ["A container opens port 8080", "Docker writes its own firewall rules, round ufw. ufw can't see them, so port 8080 answers the internet."] : ["The container's port is closed", "Port 8080 is not published any more."];
+    if (id === "vps.sshdListen") return v === "tailnet" ? ["SSH stops listening on the internet", "sshd listens on the tailnet address only. From the internet, there is no port 22 at all."]
+                                                        : ["SSH listens everywhere again", "sshd listens on every address, the internet's included."];
+    if (id === "vps.passwordAuth") return on ? ["SSH starts taking passwords", "Anyone who guesses a password can log in, and bots guess all day."] : ["SSH stops taking passwords", "Only someone who holds a key can log in."];
+    if (id === "vps.permitRoot") return on ? ["SSH lets root log in", "Whoever gets in as root owns the whole machine."] : ["SSH stops root logins", "Nobody can log in as root directly."];
+    if (id === "tailcat.on") return on ? ["Somebody runs tailcat", "Tailcat opens its own tunnel, through its own relay. It skips your guest list and your firewall: whoever has its address can connect."] : ["Tailcat stops", "Its tunnel is closed."];
+    if (id === "tailcat.host") return ["Tailcat moves to " + whoP(v), "It now serves from " + esc(whoP(v)) + "."];
+    if (id === "tailcat.service") return v === "no-auth-ssh" ? ["Tailcat serves SSH with no login", "Anyone with the address gets a shell. No password, no key."]
+                                       : (v === "all" ? ["Tailcat serves everything", "Every port on that machine is reachable through it."] : ["Tailcat serves SSH", "Anyone with the address reaches SSH, and still has to log in."]);
+    if (id === "tailcat.allow") return on ? ["Tailcat pins one client key", sub] : ["Tailcat lets any client in", "Its address alone is enough to connect."];
+    if (id === "tailcat.shared") return on ? ["The tailcat address leaks", "It reached the attacker: a paste in a chat, a shell history, a screenshot."] : ["The leaked address is gone", ""];
+    return ["You change " + rowLabel(id), "You change " + code(id) + (typeof v === "boolean" ? " to " + (v ? "on" : "off") : (v != null ? " to " + code(String(v)) : "")) + "."];
+  }
+  /* The commands a Result says the lab ran, as a terminal: one machine's
+     prompt when they all ran on one, the machine's name on each line when
+     not. The rest are in Details. */
+  function cmdTerm(r) {
+    var parsed = (r.cmds || []).filter(Boolean).map(function (c) {
+      var mm = /^(.*?)\s+#\s*on ([\w-]+)/.exec(c);
+      return mm ? { host: mm[2], cmd: mm[1].trim() } : { host: "", cmd: String(c).replace(/\s+#.*$/, "").trim() };
+    });
+    if (!parsed.length) return null;
+    var hosts = parsed.map(function (p) { return p.host; }), one = hosts.every(function (h) { return h && h === hosts[0]; }) ? hosts[0] : "";
+    var lines = parsed.slice(0, 3).map(function (p) { return ["cmd", (!one && p.host ? p.host + ": " : "") + p.cmd]; });
+    if (parsed.length > 3) lines.push(["dim", "… and " + (parsed.length - 3) + " more, in Details"]);
+    if (r.raw && firstLine(r.raw)) lines.push(["dim", firstLine(r.raw)]);
+    return { host: one || "the lab", lines: lines };
+  }
+
   function setupStep(X, f) {
     var d = f.data, r = d.result || {}, id = d.id || "", after = stateAfterSet(f), m;
-    var av = after ? valueAt(after.data, id) : undefined, t = after ? after.at : f.at;
+    var av = d.kind === "set" ? valueOfSet(f, after) : undefined, t = after ? after.at : f.at;
     if (d.kind === "preset") {
       var p = metaById(rec.meta.presets, id);
       X.S.focus = ["lab-vps", "headscale", "lab-ubuntu", "lab-roam", "internet"];
+      if (r.ok === false) {
+        X.step({ at: "server", t: t, tone: "warn", title: "The lab could not load the " + (p ? p.label : id) + " setup", text: esc(firstSentence(r.why || r.rule || "")), term: cmdTerm(r) });
+        return;
+      }
       X.step({ at: "server", t: t, tone: p && p.tone === "ok" ? "ok" : (p && p.tone === "danger" ? "bad" : "warn"),
         title: "You load the " + (p ? p.label : id) + " setup",
         text: (p && p.tone === "ok" ? "The safest setup the lab knows." : (p && p.tone === "danger" ? "A risky setup, on purpose." : "A common setup.")) + " This is how it leaves your server:",
         list: presetList(after && after.data) });
       return;
     }
+    if (r.ok === false) {
+      X.S.focus = focusForPath(id, after && after.data);
+      X.step({ at: stationForPath(id), t: t, tone: "warn", title: "The lab could not do that",
+        text: "You asked it to change " + code(rowLabel(id)) + ".", note: richWhy(r.why || r.rule || ""), term: cmdTerm(r) });
+      return;
+    }
     if ((m = /^links\.([^.]+)\.udpBlocked$/.exec(id))) {
       X.S.udp = av ? m[1] : null;
-      X.S.focus = [m[1], ROUTER_OF[m[1]]];
-      X.step({ at: STATION_OF[m[1]] || "laptop", t: t, tone: av ? "warn" : "info",
+      X.S.focus = focusForPath(id);
+      X.step({ at: stationForPath(id), t: t, tone: av ? "warn" : "info", term: cmdTerm(r),
         title: av ? "The lab blocks the direct road" : "The lab opens the road again",
         text: av ? "The lab blocks UDP port 41641 on " + who(m[1]) + ". That is the road WireGuard uses to go direct. Some strict office and hotel networks do the same."
                  : "UDP is allowed again on " + who(m[1]) + ", so the direct road can come back on its own." });
@@ -1268,16 +1846,35 @@ document.documentElement.classList.add("js");
     if (id === "segmentShared") {
       X.S.tap = !!av;
       X.S.focus = ["lab-ubuntu", "nat-ubuntu", "evil-box"];
-      X.step({ at: "tap", t: t, tone: av ? "bad" : "info", title: av ? "The attacker gets in the middle" : "The attacker is unplugged",
+      X.step({ at: "tap", t: t, tone: av ? "bad" : "info", title: av ? "The attacker gets in the middle" : "The attacker is unplugged", term: cmdTerm(r),
         text: av ? "The attacker's machine is plugged into your home network, and the lab sends " + who("lab-ubuntu") + "'s traffic through it."
                  : "The lab sends " + who("lab-ubuntu") + "'s traffic through its own router again." });
       return;
     }
-    var mm = /^(?:links|machines)\.([^.]+)\./.exec(id);
-    X.S.focus = mm ? [mm[1], ROUTER_OF[mm[1]]] : ["lab-vps"];
-    X.step({ at: mm ? (STATION_OF[mm[1]] || "server") : (/^acl\./.test(id) ? "gate" : "server"), t: t, title: "You change a setting",
-      text: "You change " + code(id) + (typeof av === "boolean" ? " to " + (av ? "on" : "off") : (av != null && typeof av !== "object" ? " to " + code(String(av)) : "")) + ".",
-      note: esc(firstSentence(r.why || r.rule || "")) });
+    var say = sayFor(id, av);
+    X.S.focus = focusForPath(id, after && after.data);
+    X.step({ at: stationForPath(id), t: t, tone: toneFor(id, av), title: say[0], text: say[1], term: cmdTerm(r) });
+  }
+
+  /* A probe the map has no road for: to a machine other than the server,
+     or from one with no road drawn. The map draws the server's three
+     checks, so it tells this one in short, from the lab's own words. */
+  function shortProbeStory(X, f) {
+    var r = f.data.result || {}, from = r.from || "?", to = r.to || "?", port = String(r.port || ""), hostile = isHostile(from);
+    var cmd = cmdOn(r, from);
+    X.t = f.at;
+    X.S.focus = [from, ROUTER_OF[from], to, "internet"].filter(Boolean);
+    X.S.roads = []; X.S.packets = []; X.S.gate = ""; X.S.doorTs = ""; X.S.doorPub = ""; X.S.socks = {};
+    if (E.dev[from] && from !== "lab-vps") X.S.screens[from] = r.ok ? "ok" : "fail";
+    X.step({ at: STATION_OF[from] || "server", tone: r.ok ? (hostile ? "bad" : "ok") : (hostile ? "ok" : "warn"),
+      title: capFirst(whoP(from)) + " knocks on port " + port + " of " + whoP(to),
+      term: cmd ? { host: from, lines: [["cmd", cmd], [r.ok ? "ok" : "bad", firstLine(r.raw)]] } : null,
+      text: esc(firstSentence(r.why) || (r.ok ? "It got an answer." : "It got no answer.")),
+      note: r.rung ? "The lab says rung " + esc(r.rung) + " of 5 decided it" + (r.rule ? ": " + code(r.rule) : "") + "." : "" });
+    var kind = r.ok ? (hostile ? "risk" : "access") : (hostile ? "held" : "blocked");
+    return { kind: kind, at: STATION_OF[to] || "server", title: r.ok ? "It gets an answer" : "No answer",
+      lesson: esc(firstSentence(r.why) || ""), tip: "",
+      extra: '<p class="note">The map draws the checks on your server, so it tells a connection to anywhere else in short.</p>' };
   }
 
   function probeStory(X, probes, teach, taught) {
@@ -1317,7 +1914,8 @@ document.documentElement.classList.add("js");
 
     if (rung <= 1 && !ok) {
       X.S.screens[from] = "fail";
-      X.step({ at: me, tone: stopTone, title: "A machine is off", text: esc(firstSentence(r.why) || "One of the two machines is not running.") });
+      X.step({ at: me, tone: stopTone, title: "A machine is off", text: esc(firstSentence(r.why) || "One of the two machines is not running."),
+        note: from === "evil-box" ? richWhy("The attacker never starts on its own: `make attack`, in the lab folder, starts it.") : "" });
       return answer(false);
     }
 
@@ -1437,6 +2035,9 @@ document.documentElement.classList.add("js");
                     : "No answer ever comes." + (wait ? " After " + wait + " seconds, the command gives up." : ""),
         note: rtt ? "Timed with " + code("ping") + "." : "" });
       probes.slice(1).forEach(function (f, i) {
+        /* This probe's steps are this probe's, so a page that saw the first
+           one still knows these are new when this one arrives. */
+        X.src = rec.stories.indexOf(f);
         var r2 = f.data.result || {}, f2 = r2.from, road2 = roadFor(f2, r2.path), me2 = STATION_OF[f2] || "phone", cat = catalogEntry(f2) || {};
         X.drop("r");
         X.S.focus = X.S.focus.concat([f2, ROUTER_OF[f2]]);
@@ -1481,6 +2082,21 @@ document.documentElement.classList.add("js");
     }
   }
 
+  /* The lab's own prose, escaped, with its `backticks` shown as code. */
+  function richWhy(s) { return esc(String(s || "")).replace(/`([^`]+)`/g, "<code>$1</code>"); }
+  /* Something that could not start. The lab says why, and its reason
+     usually says how to fix it (most often: the attacker is not running,
+     and `make attack` starts it), so the card shows the reason whole and
+     the verdict repeats it, rather than a bare "inconclusive". */
+  function neverRanStory(X, r, at, title, vtitle) {
+    var why = richWhy(r.why || r.rule || "The lab did not say why.");
+    X.S.packets = []; X.S.roads = [];
+    X.step({ at: at, tone: "warn", title: title, text: why, note: r.rule && r.why ? "The lab's reason: " + code(r.rule) + "." : "" });
+    return { kind: "unclear", title: vtitle, at: at, tip: "",
+             lesson: "It could not start, so nothing was measured and nothing is claimed.",
+             extra: '<p class="note"><b>Why:</b> ' + why + "</p>" };
+  }
+
   /* Honesty rule: a scan that never ran may not report a count. */
   function scanStory(X, f, taught) {
     var r = f.data.result || {}, from = r.from || "evil-box", to = r.to || "lab-vps", t = f.at, s = stateDataAt(t) || {}, v = s.vps || {};
@@ -1489,10 +2105,7 @@ document.documentElement.classList.add("js");
     X.t = t;
     X.S.focus = [from, ROUTER_OF[from], "internet", to]; X.S.roads = road ? [road] : [];
     X.S.packets = []; X.S.gate = ""; X.S.doorTs = ""; X.S.doorPub = ""; X.S.socks = {};
-    if (rungOf(r) < 4) {
-      X.step({ at: me, title: "The scan never ran", text: esc(r.rule || "The scanner did not start."), note: "Nothing was measured, so nothing is claimed." });
-      return { kind: "unclear", title: "A scan that never ran", lesson: "Nothing was measured, so nothing is claimed.", tip: "", at: me };
-    }
+    if (rungOf(r) < 4) return neverRanStory(X, r, me, "The scan never ran", "A scan that never ran");
     var rows = nmapRows(r.raw), pm = /-p\s*([\d,]+)/.exec(cmd);
     var ports = rows.length ? rows.map(function (x) { return x.port; }) : (pm ? pm[1].split(",") : []);
     var open = ports.filter(function (p) { return ev(r, "open:" + p) > 0 || rows.some(function (x) { return x.port === p && x.state === "open"; }); });
@@ -1508,7 +2121,8 @@ document.documentElement.classList.add("js");
       text: "Tailscale's guest list only guards the tailnet road. The public road skips it, so only the firewall stands in the way." });
     taught.pub = true;
     if (road) {
-      shut.forEach(function (p, k) { X.pkt("s" + p, road, "wallpub", { off: -10, dx: -50, dy: (k - (shut.length - 1) / 2) * 44 + 12, tag: ":" + p, x: true }); });
+      /* Dropped knocks fan out below the guest list, not over it. */
+      shut.forEach(function (p, k) { X.pkt("s" + p, road, "wallpub", { off: -10, dx: -40, dy: (k - (shut.length - 1) / 2) * 32 + 40, tag: ":" + p, x: true, tagLeft: true }); });
       open.forEach(function (p) { X.pkt("s" + p, road, "through", { off: 0, dx: 0, dy: 0, tag: "" }); });
     }
     X.S.doorPub = open.length ? "pass" : "stop";
@@ -1542,6 +2156,10 @@ document.documentElement.classList.add("js");
     var mine = cmdsOn(r, "lab-ubuntu"), theirs = cmdsOn(r, "evil-box");
     var w1 = ((/printf\s+(\S+)/.exec(mine[0] || "") || [])[1]) || "a test word";
     X.t = t;
+    if (neverRan(r)) {
+      X.S.focus = ["evil-box", "lab-ubuntu"]; X.S.tap = false;
+      return neverRanStory(X, r, "evil", "The capture never started", "A capture that never started");
+    }
     X.S.focus = ["evil-box", "lab-ubuntu", "nat-ubuntu", "internet", "lab-vps"];
     X.S.roads = ["leg"]; X.S.tap = true; X.S.packets = []; X.S.gate = ""; X.S.doorTs = ""; X.S.doorPub = ""; X.S.socks = {};
     X.step({ at: "tap", tone: "bad", title: "The attacker gets in the middle",
@@ -1581,27 +2199,58 @@ document.documentElement.classList.add("js");
       extra: r.hex ? '<p class="note"><button type="button" class="linkbtn" data-act="packet">See a captured packet, decoded</button></p>' : "" };
   }
 
+  /* The three actions that are not attacks, named the way the lab's own
+     page names their buttons. */
+  var ACTION_LABEL = { outage: "ssh and mosh, through a 20-second outage", "rotate-key": "Rotate the key", reset: "Reset everything" };
+  function actionLabel(id) { var a = metaById(rec && rec.meta && rec.meta.attacks, id) || metaById(live.meta && live.meta.attacks, id); return a ? a.label : (ACTION_LABEL[id] || id || "An action"); }
   function otherStory(X, f) {
-    var d = f.data, r = d.result || {}, a = metaById(rec.meta.attacks, d.id), c = r.from ? cmdOn(r, r.from) : null;
+    var d = f.data, r = d.result || {}, a = metaById(rec.meta.attacks, d.id), c = r.from ? cmdOn(r, r.from) : null, label = actionLabel(d.id);
     X.t = f.at;
     X.S.focus = [r.from, ROUTER_OF[r.from], r.to, "internet"].filter(Boolean); X.S.packets = []; X.S.roads = [];
-    X.step({ at: STATION_OF[r.from] || "server", tone: "bad", title: a ? a.label : (d.id || "An attack"), text: esc(a && a.sub ? a.sub + "." : ""),
-      term: c ? { host: r.from, lines: [["cmd", c]], type: true } : null });
+    if (neverRan(r)) return neverRanStory(X, r, STATION_OF[r.from] || (a ? "evil" : "server"), label + ": it could not start", label + ", which never ran");
+    X.step({ at: STATION_OF[r.from] || "server", tone: a ? "bad" : "info", title: label, text: esc(a && a.sub ? a.sub + "." : ""),
+      term: c ? { host: r.from, lines: [["cmd", c]], type: true } : cmdTerm(r) });
     var kind = neverRan(r) ? "unclear" : (r.danger ? "risk" : (r.ok ? "held" : "unclear"));
+    if (!a && r.ok && !r.danger) kind = "change";
     X.step({ at: STATION_OF[r.to] || "server", tone: kind === "risk" ? "bad" : (kind === "held" ? "ok" : "info"), title: "What happened",
       text: esc(firstSentence(r.why) || r.rule || "The lab returned no explanation."), note: r.rule ? "The rule that decided it: " + code(r.rule) + "." : "" });
-    return { kind: kind, title: a ? a.label : d.id, at: STATION_OF[r.to] || "server",
-      lesson: kind === "risk" ? "It got through." : (kind === "held" ? "The defence held." : "Nothing was proved either way."), tip: "",
-      extra: '<p class="note">This proposal has no step-by-step story for this attack yet.</p>' };
+    return { kind: kind, title: label, at: STATION_OF[r.to] || "server",
+      lesson: kind === "risk" ? "It got through." : (kind === "held" ? "The defence held." : (kind === "change" ? "The lab did it." : "Nothing was proved either way.")), tip: "",
+      extra: '<p class="note">This page has no step-by-step story for this one yet.</p>' };
   }
 
   /* ================================================================
      5 · showing one step: the picture first, then its card
      ================================================================ */
 
-  var envLax = false;
-  function applyEnv(st) {
-    var s = stateDataAt(st.t) || {}, v = s.vps || {}, mm = s.machines || {};
+  /* Everything a switch sets, drawn from the state standing at the step
+     on screen. The story never moves these: they move because the lab
+     reported them moving, and the ones that changed since the last picture
+     pulse once. */
+  var envLax = false, envTap = false, envUdp = {}, shownFlat = null;
+  function applyEnv(st, pulse) { paintEnv(stateDataAt(st.t) || {}, pulse); }
+  function on(n, yes) { if (n) n.classList.toggle("on", !!yes); }
+  function fitText(t, fallback) { var w = 0; try { w = t.getComputedTextLength(); } catch (e) { w = 0; } return w || fallback; }
+  function setTag(g, text, bad, maxW) {
+    on(g, !!text);
+    if (!text) return;
+    g._text.textContent = text;
+    var w = Math.min(fitText(g._text, text.length * 6.7) + 16, maxW || 220);
+    g._rect.setAttribute("x", -w / 2);
+    g._rect.setAttribute("width", w);
+    g.classList.toggle("cut", !!bad);
+  }
+  function setSign(g, text, bad, title) {
+    g._text.textContent = text;
+    var w = fitText(g._text, text.length * 6.3) + 11;
+    g._rect.setAttribute("x", -w / 2);
+    g._rect.setAttribute("width", w);
+    g.classList.toggle("bad", !!bad);
+    g._title.textContent = title;
+  }
+  var TCWHAT = { ssh: "ssh", "no-auth-ssh": "ssh, no login", all: "everything" };
+  function paintEnv(s, pulse) {
+    var v = s.vps || {}, mm = s.machines || {}, a = s.acl || {}, gr = a.grants || {}, lk = s.links || {}, tc = s.tailcat || {};
     ["lab-vps", "lab-ubuntu", "lab-roam", "evil-box"].forEach(function (id) {
       if (E.dev[id]) E.dev[id].classList.toggle("off", !!s.machines && !(mm[id] && mm[id].online));
     });
@@ -1614,10 +2263,152 @@ document.documentElement.classList.add("js");
     E.doors.ts.setAttribute("class", "door " + ts);
     E.doors.pub.setAttribute("class", "door " + pub);
     envLax = !!(s.acl && s.acl.def === "accept");
-    E.socks["pub:22"].classList.toggle("dark", v.sshdListen === "tailnet");
+    E.socks["pub:22"].classList.toggle("gone", v.sshdListen === "tailnet");
+
+    /* The attacker's corner: a stolen key, and a peer's stamp on it. */
+    var eb = mm["evil-box"] || {};
+    on(E.key, eb.onTailnet);
+    on(E.stamp, eb.signed);
+    /* The lab saves segmentShared with its settings and restores it at boot
+       without measuring it, so it can say true with no attacker running.
+       Only a running attacker is drawn in the middle. */
+    envTap = !!s.segmentShared && !!eb.online;
+
+    /* Each machine's link: a tag under its name, a cut or broken cable, a
+       stop sign on its road. */
+    envUdp = {};
+    LINKED.forEach(function (id) {
+      var l = lk[id] || {}, cut = !!s.links && l.up === false, bits = [];
+      if (cut) bits.push("✂ unplugged");
+      else {
+        if (l.delay > 0) bits.push("+" + l.delay + " ms");
+        if (l.loss > 0) bits.push(l.loss + "% lost");
+      }
+      setTag(E.ltags[id], bits.join(" · "), cut);
+      if (E.links[id]) { E.links[id].classList.toggle("cut", cut); E.links[id].classList.toggle("lossy", !cut && l.loss > 0); }
+      envUdp[id] = !!l.udpBlocked;
+    });
+
+    /* The guest list and the booth's three badges. */
+    on(E.list, !!s.acl);
+    Object.keys(E.listRows).forEach(function (k) {
+      var r = E.listRows[k];
+      if (k === "def") {
+        var acc = a.def === "accept";
+        r.setAttribute("class", acc ? "g on danger" : (a.def ? "g on" : "g"));
+        r._text.textContent = a.def ? (acc ? "others: yes" : "others: no") : "others: ?";
+        return;
+      }
+      r.classList.toggle("on", !!gr[k]);
+    });
+    ["lock", "expiry", "ssh"].forEach(function (k) {
+      var b = E.badges[k];
+      b.classList.toggle("on", !!a[k]);
+      b.style.visibility = s.acl ? "" : "hidden";
+      b._title.textContent = b._name + ": " + (a[k] ? "on" : "off");
+    });
+
+    /* The wall, Docker's way round it, and what sshd takes. */
+    var down = !!s.vps && !v.ufwDefaultDeny;
+    E.wall.classList.toggle("down", down);
+    E.wallSub.textContent = down ? "ufw · off" : "ufw";
+    on(E.docker, v.dockerPublish);
+    E.signs.style.visibility = s.vps ? "" : "hidden";
+    setSign(E.psigns.pw, v.passwordAuth ? "passwords" : "keys only", v.passwordAuth, "PasswordAuthentication " + (v.passwordAuth ? "yes" : "no"));
+    setSign(E.psigns.root, v.permitRoot ? "root" : "no root", v.permitRoot, "PermitRootLogin " + (v.permitRoot ? "yes" : "no"));
+
+    /* Tailcat: the tunnel from its machine, the padlock --allow puts on
+       its end, and the address on the attacker's screen. */
+    var end = tc.on && TC[tc.host] ? TC[tc.host].end : null;
+    Object.keys(E.tc).forEach(function (id) { on(E.tc[id], tc.on && tc.host === id); });
+    on(E.tcLock, !!end && tc.allow);
+    if (end) E.tcLock.setAttribute("transform", tr(end[0], end[1] - 15));
+    E.tcRelay.classList.toggle("idle", !tc.on);
+    E.tcSub.textContent = tc.on ? (TCWHAT[tc.service] || String(tc.service || "")) + " · from " + (SHORT[tc.host] || String(tc.host || "?")) : "203.0.113.3";
+    setTag(E.tcAddr, tc.on && tc.shared ? (tc.addr ? String(tc.addr) : "the address").slice(0, 22) : "", false, 104);
+
+    var flat = flatState(s);
+    if (pulse && shownFlat) pulseParts(Object.keys(flat).filter(function (k) { return JSON.stringify(flat[k]) !== JSON.stringify(shownFlat[k]); }));
+    shownFlat = flat;
   }
 
-  var UDP_AT = { "lab-ubuntu": [210, 334], "lab-roam": [196, 76], "evil-box": [210, 580] };
+  /* The state as the switches' paths, so two pictures can be compared and
+     a row in the sheet can find its value. */
+  function flatState(s) {
+    var o = {};
+    if (!s || !s.acl) return o;
+    Object.keys(s.machines || {}).forEach(function (id) {
+      var m = s.machines[id] || {};
+      o["machines." + id + ".online"] = !!m.online;
+      if (id === "evil-box") { o["machines.evil-box.onTailnet"] = !!m.onTailnet; o["machines.evil-box.signed"] = !!m.signed; }
+    });
+    o.segmentShared = !!s.segmentShared;
+    Object.keys(s.links || {}).forEach(function (id) {
+      var l = s.links[id] || {};
+      ["up", "loss", "delay", "udpBlocked"].forEach(function (k) { o["links." + id + "." + k] = l[k]; });
+    });
+    var a = s.acl || {};
+    o["acl.def"] = a.def;
+    Object.keys(a.grants || {}).forEach(function (k) { o["acl.grants." + k] = !!a.grants[k]; });
+    ["lock", "expiry", "ssh"].forEach(function (k) { o["acl." + k] = !!a[k]; });
+    var v = s.vps || {};
+    ["ufwDefaultDeny", "allowTailscale0", "allowPublic22", "dockerPublish", "sshdListen", "passwordAuth", "permitRoot"].forEach(function (k) { o["vps." + k] = v[k]; });
+    var c = s.tailcat || {};
+    ["on", "host", "service", "allow", "shared"].forEach(function (k) { o["tailcat." + k] = c[k]; });
+    return o;
+  }
+  /* Which parts of the drawing a switch's path moves. */
+  function partsFor(id) {
+    var m, out = [];
+    if ((m = /^machines\.([^.]+)\.online$/.exec(id))) out.push(E.dev[m[1]]);
+    else if (id === "machines.evil-box.onTailnet") out.push(E.key);
+    else if (id === "machines.evil-box.signed") out.push(E.stamp);
+    else if (id === "segmentShared") out.push(E.tap, E.leg);
+    else if ((m = /^links\.([^.]+)\.udpBlocked$/.exec(id))) out.push(E.udps[m[1]]);
+    else if ((m = /^links\.([^.]+)\./.exec(id))) out.push(E.ltags[m[1]], E.links[m[1]]);
+    else if (id === "acl.def") out.push(E.gateArm, E.listRows.def);
+    else if ((m = /^acl\.grants\.(.+)$/.exec(id))) out.push(E.listRows[m[1]]);
+    else if ((m = /^acl\.(lock|expiry|ssh)$/.exec(id))) out.push(E.badges[m[1]]);
+    else if (id === "vps.ufwDefaultDeny") out.push(E.wall);
+    else if (id === "vps.allowTailscale0") out.push(E.doors.ts);
+    else if (id === "vps.allowPublic22") out.push(E.doors.pub);
+    else if (id === "vps.dockerPublish") out.push(E.docker);
+    else if (id === "vps.sshdListen") out.push(E.socks["pub:22"]);
+    else if (id === "vps.passwordAuth") out.push(E.psigns.pw);
+    else if (id === "vps.permitRoot") out.push(E.psigns.root);
+    else if (id === "tailcat.shared") out.push(E.tcAddr);
+    else if (id === "tailcat.allow") out.push(E.tcLock);
+    else if (/^tailcat\./.test(id)) out.push(E.tcRelay);
+    return out.filter(Boolean);
+  }
+  function pulseParts(paths) {
+    var all = [];
+    paths.forEach(function (p) { partsFor(p).forEach(function (n) { if (all.indexOf(n) < 0) all.push(n); }); });
+    all.forEach(pulseEl);
+  }
+  /* One pulse: a glow on the part, and a ring that grows out of it, so a
+     small badge is as easy to catch as a whole machine. */
+  function pulseEl(n) {
+    if (!n || !n.getBBox) return;
+    n.classList.remove("pulse");
+    void n.getBBox();
+    n.classList.add("pulse");
+    clearTimeout(n._pt);
+    n._pt = setTimeout(function () { n.classList.remove("pulse"); }, 1500);
+    if (reduceMotion) return;
+    var b, s1 = svg.getScreenCTM(), s2 = n.getScreenCTM();
+    try { b = n.getBBox(); } catch (e) { return; }
+    if (!b || !s1 || !s2 || (!b.width && !b.height)) return;
+    var M = s1.inverse().multiply(s2), pt = svg.createSVGPoint();
+    pt.x = b.x + b.width / 2; pt.y = b.y + b.height / 2;
+    pt = pt.matrixTransform(M);
+    var r = clamp(Math.max(b.width, b.height) * M.a / 2 + 10, 14, 64);
+    var c = el("circle", { cx: pt.x.toFixed(1), cy: pt.y.toFixed(1), r: r.toFixed(1), "class": "ring" }, L.rings);
+    setTimeout(function () { if (c.parentNode) c.parentNode.removeChild(c); }, 1300);
+  }
+
+  /* Below the road out of the laptop, because a knock's tag waits above it. */
+  var UDP_AT = { "lab-ubuntu": [214, 408], "lab-roam": [196, 76], "lab-vps": [898, 278], "evil-box": [214, 612] };
   function hereEl(at) {
     var s = ST[at];
     if (!s) return null;
@@ -1625,6 +2416,9 @@ document.documentElement.classList.add("js");
     if (at === "wall" || at === "wallpub") return E.wall;
     if (at === "tap") return E.tap;
     if (at === "cloud" || at === "cloudpub") return null;
+    var part = { list: E.list, key: E.key, linkU: E.ltags["lab-ubuntu"], linkR: E.ltags["lab-roam"], linkV: E.ltags["lab-vps"],
+                 udpV: E.udps["lab-vps"], docker: E.docker, signs: E.signs, tcrelay: E.tcRelay }[at];
+    if (part) return part;
     return E.dev[s.dev] || null;
   }
   function applyScene(st) {
@@ -1638,9 +2432,9 @@ document.documentElement.classList.add("js");
     svg.querySelectorAll(".here").forEach(function (n) { n.classList.remove("here"); });
     var h = hereEl(st.at);
     if (h) h.classList.add("here");
-    E.udp.classList.toggle("on", !!S.udp);
-    if (S.udp && UDP_AT[S.udp]) E.udp.setAttribute("transform", tr(UDP_AT[S.udp][0], UDP_AT[S.udp][1]));
-    E.tap.classList.toggle("on", !!S.tap);
+    Object.keys(E.udps).forEach(function (id) { E.udps[id].classList.toggle("on", !!envUdp[id] || S.udp === id); });
+    E.tap.classList.toggle("on", !!S.tap || envTap);
+    E.leg.classList.toggle("on", !!S.tap || envTap);
   }
   var GLYPH = { pass: "M-5 0.5 L-1.5 4 L5 -3.5", stop: "M-4 -4 L4 4 M4 -4 L-4 4", skip: "M-4.5 0 L4.5 0" };
   var CHKCLS = { pass: "ok", stop: "bad", skip: "skip" };
@@ -1663,18 +2457,89 @@ document.documentElement.classList.add("js");
   }
 
   var TONE_PIN = { ok: "ok", bad: "bad", warn: "warn" };
-  function drawPins(ch, upto, now) {
-    while (L.pins.firstChild) L.pins.removeChild(L.pins.firstChild);
-    var used = {};
+  /* The chapter before, when it ran the same command: its roads and its
+     numbers, faded, under this chapter's own. */
+  function drawGhost(ch) {
+    while (L.ghostRoads.firstChild) L.ghostRoads.removeChild(L.ghostRoads.firstChild);
+    while (L.ghostPins.firstChild) L.ghostPins.removeChild(L.ghostPins.firstChild);
+    var G = ch && ch.ghost != null ? chapters[ch.ghost] : null;
+    if (!G) return;
+    var last = G.steps[G.steps.length - 1];
+    (last.scene.roads || []).forEach(function (id) {
+      var n = E.roads[id];
+      if (!n) return;
+      var c = n.cloneNode(true);
+      c.classList.remove("off");
+      c.removeAttribute("data-road");
+      L.ghostRoads.appendChild(c);
+    });
+    pinsFor(G, G.steps.length - 1).forEach(function (p) { drawPin(L.ghostPins, p, -1); });
+  }
+
+  /* Where the numbers go. One step at a place is one round pin. Two sit
+     side by side, the second one where there is room for it: to the right,
+     unless that lands on something drawn there. Three or more at one place
+     are one tag, "2–4", so a chapter of many switches stays readable and no
+     number runs off the edge of the map. */
+  var PINLAY = {
+    list:    { rep: [0, -28], grow: "left" },
+    server:  { rep: [-28, 0], grow: "left" },
+    signs:   { rep: [0, -28], grow: "left" },
+    wall:    { rep: [0, -28], grow: "right" },
+    docker:  { rep: [0, 28],  grow: "right" },
+    udpV:    { rep: [-28, 0], grow: "left" },
+    sockpub: { rep: [-28, 0], grow: "left" }
+  };
+  function runsOf(ns) {
+    var out = [], i = 0;
+    while (i < ns.length) {
+      var j = i;
+      while (j + 1 < ns.length && ns[j + 1] === ns[j] + 1) j++;
+      out.push(j > i ? ns[i] + "–" + ns[j] : String(ns[i]));
+      i = j + 1;
+    }
+    return out.join(", ");
+  }
+  function pinsFor(ch, upto) {
+    var groups = {}, order = [], out = [];
     ch.steps.forEach(function (st, i) {
       if (st.n == null || i > upto) return;
-      var S = ST[st.at] || ST.server, k = used[st.at] = (used[st.at] || 0) + 1;
-      var g = el("g", { "class": "pin " + (TONE_PIN[st.tone] || "") + (i === now ? " now" : ""), transform: tr(S.pin[0] + (k - 1) * 28, S.pin[1]), "data-k": i }, L.pins);
-      if (i === now) el("circle", { r: 17, "class": "ring" }, g);
-      el("circle", { r: 12, "class": "dot" }, g);
-      txt(g, 0, 4.6, null, String(st.n));
-      el("title", null, g).textContent = "Step " + st.n + ": " + st.title;
+      var at = ST[st.at] ? st.at : "server";
+      if (!groups[at]) { groups[at] = []; order.push(at); }
+      groups[at].push({ st: st, i: i });
     });
+    order.forEach(function (at) {
+      var S = ST[at], lay = PINLAY[at] || { rep: [28, 0], grow: "right" }, list = groups[at];
+      if (list.length <= 2) {
+        list.forEach(function (p, k) {
+          out.push({ x: S.pin[0] + lay.rep[0] * k, y: S.pin[1] + lay.rep[1] * k, text: String(p.st.n), tone: p.st.tone, ks: [p.i],
+                     title: "Step " + p.st.n + ": " + p.st.title });
+        });
+        return;
+      }
+      var text = runsOf(list.map(function (p) { return p.st.n; })), w = Math.max(24, text.length * 7.6 + 14);
+      var x0 = lay.grow === "left" ? S.pin[0] + 12 - w : S.pin[0] - 12;
+      out.push({ x: x0 + w / 2, y: S.pin[1], w: w, text: text, tone: list[list.length - 1].st.tone, ks: list.map(function (p) { return p.i; }),
+                 title: list.map(function (p) { return "Step " + p.st.n + ": " + p.st.title; }).join("\n") });
+    });
+    return out;
+  }
+  function drawPin(layer, p, now) {
+    var isNow = p.ks.indexOf(now) >= 0;
+    var g = el("g", { "class": "pin " + (TONE_PIN[p.tone] || "") + (isNow ? " now" : ""), transform: tr(p.x, p.y), "data-k": p.ks[0] }, layer);
+    if (p.w) {
+      if (isNow) el("rect", { x: -p.w / 2 - 5, y: -17, width: p.w + 10, height: 34, rx: 17, "class": "ring" }, g);
+      el("rect", { x: -p.w / 2, y: -12, width: p.w, height: 24, rx: 12, "class": "dot" }, g);
+    } else {
+      if (isNow) el("circle", { r: 17, "class": "ring" }, g);
+      el("circle", { r: 12, "class": "dot" }, g);
+    }
+    txt(g, 0, 4.6, null, p.text);
+    el("title", null, g).textContent = p.title;
+  }
+  function drawPins(ch, upto, now) {
+    while (L.pins.firstChild) L.pins.removeChild(L.pins.firstChild);
+    pinsFor(ch, upto).forEach(function (p) { drawPin(L.pins, p, now); });
   }
 
   function pktEl(id) {
@@ -1689,7 +2554,7 @@ document.documentElement.classList.add("js");
     el("circle", { r: 7 }, xm);
     el("path", { d: "M-2.6 -2.6 L2.6 2.6 M2.6 -2.6 L-2.6 2.6" }, xm);
     var tag = el("g", { "class": "tag", transform: "translate(0 -24)" }, g);
-    var o = { g: g, rect: el("rect", { x: -20, y: -11, width: 40, height: 20, rx: 6 }, tag), text: el("text", { x: 0, y: 4 }, tag), tagNow: null, x: 0, y: 0 };
+    var o = { g: g, tagG: tag, rect: el("rect", { x: -20, y: -11, width: 40, height: 20, rx: 6 }, tag), text: el("text", { x: 0, y: 4 }, tag), tagNow: null, tagW: 24, tagAt: "", x: 0, y: 0 };
     E.pkts[id] = o;
     return o;
   }
@@ -1701,8 +2566,17 @@ document.documentElement.classList.add("js");
       var w = 0;
       try { w = o.text.getComputedTextLength(); } catch (e) { w = 0; }
       if (!w) w = p.tag.length * 7.3;
+      o.tagW = w;
+      o.tagAt = "";
       o.rect.setAttribute("x", -(w / 2 + 8));
       o.rect.setAttribute("width", w + 16);
+    }
+    /* A tag sits above its envelope, or beside it when envelopes are
+       stacked close together and a tag above would cover the next one. */
+    var at = p.tagLeft ? "left" : "up";
+    if (o.tagAt !== at) {
+      o.tagAt = at;
+      o.tagG.setAttribute("transform", at === "left" ? "translate(" + (-(o.tagW / 2 + 8) - 17).toFixed(1) + " 1)" : "translate(0 -24)");
     }
   }
   function placePkt(o, x, y) { o.x = x; o.y = y; o.g.setAttribute("transform", tr(x, y)); }
@@ -1753,7 +2627,7 @@ document.documentElement.classList.add("js");
 
   /* ---- the card ------------------------------------------------------ */
 
-  var cardEl = $("card"), leaders = $("leaders"), shownAt = 0, typer = 0, docked = false;
+  var cardEl = $("card"), leaders = $("leaders"), typer = 0, docked = false;
   function termHTML(t) {
     return '<div class="term"><div class="tbar"><i></i><i></i><i></i><span>' + esc(t.host) + " — terminal</span></div>" +
       t.lines.filter(function (l) { return l && l[1]; }).map(function (l) {
@@ -1761,9 +2635,13 @@ document.documentElement.classList.add("js");
         return '<div class="ln ' + l[0] + '">' + esc(l[1]) + "</div>";
       }).join("") + "</div>";
   }
+  /* The same button on every card. Which face it shows comes from the
+     page's .playing class, so a card never has to be redrawn for it. */
+  var RESUME_ICON = '<span class="i-resume" aria-hidden="true"><svg viewBox="0 0 20 12" width="16" height="10" focusable="false"><path d="M0 0 9 6 0 12Z M12 0h2.6v12H12Z M17.4 0H20v12h-2.6Z" fill="currentColor"/></svg></span>';
+  var CPLAY = '<button type="button" class="cplay" data-act="toggle" aria-label="Pause"><span class="i-pause" aria-hidden="true">❚❚</span><span class="i-play" aria-hidden="true">▶</span>' + RESUME_ICON + '</button>';
   function stepHTML(st) {
     var h = '<div class="head"><span class="num" aria-hidden="true">' + (st.n == null ? "i" : st.n) + "</span><h3>" +
-      (st.n == null ? "" : '<span class="sr">Step ' + st.n + ": </span>") + esc(st.title) + "</h3></div>";
+      (st.n == null ? "" : '<span class="sr">Step ' + st.n + ": </span>") + esc(st.title) + "</h3>" + CPLAY + "</div>";
     if (st.term) h += termHTML(st.term);
     if (st.text) h += '<p class="text">' + st.text + "</p>";
     if (st.list) h += '<ul class="checks">' + st.list.map(function (x) { return '<li class="' + (x.ok ? "" : "no") + '">' + esc(x.s) + "</li>"; }).join("") + "</ul>";
@@ -1773,29 +2651,81 @@ document.documentElement.classList.add("js");
   function verdictHTML(st, ch) {
     var v = st.verdict, last = ch.index === chapters.length - 1;
     var icon = { access: "✓", held: "✓", risk: "!", blocked: "✕", unclear: "?", change: "•" }[v.kind] || "•";
-    return '<div class="vband"><span class="vicon" aria-hidden="true">' + icon + "</span><b>" + esc(v.badge) + '</b><span class="vch">Chapter ' + (ch.index + 1) + " of " + chapters.length + "</span></div>" +
+    return '<div class="vband"><span class="vicon" aria-hidden="true">' + icon + "</span><b>" + esc(v.badge) + '</b><span class="vch">Chapter ' + (ch.index + 1) + " of " + chapters.length + "</span>" + CPLAY + "</div>" +
       '<div class="vbody"><h3>' + esc(v.title) + '</h3><p class="text">' + v.lesson + "</p>" +
       (v.tip ? '<div class="tip"><b>In your app</b>' + v.tip + "</div>" : "") + v.extra +
-      '<div class="vbtns"><button type="button" class="btn" data-act="replay">↻ Watch again</button>' +
-      '<button type="button" class="btn primary" data-act="next">' + (last ? "Start over" : "Next chapter ▶") + "</button></div>" +
+      '<div class="vbtns">' + verdictButtons(ch, last) + "</div>" +
       '<div class="progress" aria-hidden="true"><i></i></div></div>';
+  }
+  /* In the lab, the last card of a chapter can send its command again.
+     A chapter that only changed something sends the one before it. */
+  function commandFor(ci) {
+    for (var i = Math.min(ci, chapters.length - 1); i >= 0; i--) if (chapters[i].cmd) return chapters[i].cmd;
+    return null;
+  }
+  function cmdText(f) {
+    var d = f.data, r = d.result || {};
+    return d.kind === "probe" ? r.from + " → " + r.to + " :" + r.port : actionLabel(d.id);
+  }
+  function verdictButtons(ch, last) {
+    var cmd = mode === "live" ? commandFor(ch.index) : null;
+    var h = '<button type="button" class="btn" data-act="replay">↻ Watch again</button>';
+    if (cmd) h += '<button type="button" class="btn primary again" data-act="again"' + (live.busy ? " disabled" : "") + ">⟳ Run it again<small>" + esc(cmdText(cmd)) + "</small></button>";
+    if (mode === "live" && last) return h + '<button type="button" class="btn' + (cmd ? "" : " primary") + '" data-act="sheet">Switches</button>';
+    return h + '<button type="button" class="btn' + (cmd ? "" : " primary") + '" data-act="next">' + (last ? "Start over" : "Next chapter ▶") + "</button>";
   }
   function hideCard() {
     cardEl.classList.remove("show");
     leaders.innerHTML = "";
     clearInterval(typer);
+    clearInterval(pendTick);
   }
+  var shownHTML = "";
+  function cardHTML(st, ch) { return st.verdict ? verdictHTML(st, ch) : stepHTML(st); }
   function showCard(st, ch, animate) {
     if (!$("start").hidden && !docked) return;
+    clearInterval(pendTick);
     cardEl.className = "card" + (st.verdict ? " verdict v-" + st.verdict.kind : " tone-" + (st.tone || "info") + (st.n == null ? " info-card" : ""));
-    cardEl.innerHTML = st.verdict ? verdictHTML(st, ch) : stepHTML(st);
+    cardEl.innerHTML = shownHTML = cardHTML(st, ch);
+    showPlaying();
     placeCard(st);
     void cardEl.offsetWidth;
     cardEl.classList.add("show");
-    shownAt = performance.now();
     if (animate && st.term && st.term.type && !reduceMotion) typeIn();
     startTimer();
   }
+  /* A press in the lab: a card at once, where the switch acts, saying what
+     was asked and counting while the lab does it. The lab's answer comes
+     back on the wire and replaces it with the real step. */
+  var pendTick = 0;
+  function showPending(p) {
+    hideStart();
+    clearTimeout(timer); clearTimeout(pending); clearInterval(typer); clearInterval(pendTick);
+    timedAt = 0; held = null;
+    playing = true;
+    showPlaying();
+    var t0 = Date.now();
+    cardEl.className = "card pending tone-info";
+    cardEl.innerHTML = shownHTML = '<div class="head"><span class="num" aria-hidden="true"></span><h3>' + esc(p.title) + "</h3></div>" +
+      (p.text ? '<p class="text">' + p.text + "</p>" : "") +
+      '<p class="note" data-tick>The lab is doing it on the real containers.</p><div class="progress" aria-hidden="true"><i></i></div>';
+    placeCard({ at: p.at || "server", scene: { packets: [], focus: [] } });
+    void cardEl.offsetWidth;
+    cardEl.classList.add("show");
+    pendTick = setInterval(function () {
+      var n = cardEl.querySelector("[data-tick]"), s = Math.round((Date.now() - t0) / 1000);
+      if (n && s >= 2) n.textContent = "The lab is doing it on the real containers · " + s + " s" + (s >= 8 ? ". Some of these take a minute." : "");
+    }, 1000);
+  }
+  function showNote(title, text, at, tone) {
+    clearInterval(pendTick); clearTimeout(timer);
+    cardEl.className = "card tone-" + (tone || "warn");
+    cardEl.innerHTML = shownHTML = '<div class="head"><span class="num" aria-hidden="true">!</span><h3>' + esc(title) + '</h3></div><p class="text">' + text + "</p>";
+    placeCard({ at: at || "server", scene: { packets: [], focus: [] } });
+    void cardEl.offsetWidth;
+    cardEl.classList.add("show");
+  }
+
   /* Type the command out, without changing the card's size while it types. */
   function typeIn() {
     var sp = cardEl.querySelector(".typed");
@@ -1821,7 +2751,9 @@ document.documentElement.classList.add("js");
 
   /* Put the card next to where the step happens, and not on top of it, the
      packet, or anything else still in play. */
+  var placedFor = null;
   function placeCard(st) {
+    placedFor = st;
     leaders.innerHTML = "";
     if (docked) { cardEl.style.left = ""; cardEl.style.top = ""; return; }
     var vm = viewMap(), S = ST[st.at] || ST.server, anchor = px(vm, S.at);
@@ -1831,7 +2763,10 @@ document.documentElement.classList.add("js");
     var hard = [keep], soft = [];
     (st.scene.packets || []).forEach(function (p) {
       var o = E.pkts[p.id];
-      if (o) { var c = px(vm, [o.x, o.y]); hard.push({ l: c[0] - 26, t: c[1] - 40 * vm.s - 4, r: c[0] + 26, b: c[1] + 14 }); }
+      if (o) {
+        var c = px(vm, [o.x, o.y]);
+        hard.push(p.tagLeft ? { l: c[0] - 90 * vm.s, t: c[1] - 14, r: c[0] + 26, b: c[1] + 16 } : { l: c[0] - 26, t: c[1] - 40 * vm.s - 4, r: c[0] + 26, b: c[1] + 14 });
+      }
     });
     (st.scene.focus || []).forEach(function (id) { if (DEVBOX[id]) soft.push(pxBox(vm, DEVBOX[id])); });
     var sr = $("stage").getBoundingClientRect();
@@ -1880,6 +2815,13 @@ document.documentElement.classList.add("js");
      ================================================================ */
 
   var view = { ch: -1, k: 0 }, playing = false, timer = 0, pending = 0, seq = 0;
+  /* Where the read timer is, so a pause can keep it. timedAt is when the bar
+     last started moving (0 while it is still), timedFrom how full it was
+     then, timedFull the whole step's reading time. held is a pause: the step
+     it happened on (by seq) and how full the bar was. finished is the story
+     having run off its last step, which is the one time Play starts over. */
+  var timedAt = 0, timedFrom = 0, timedFull = 0, held = null, finished = false;
+  function heldHere() { return !!held && held.seq === seq; }
   function currentStep() { var ch = chapters[view.ch]; return ch ? ch.steps[view.k] : null; }
   function atEnd() { return view.ch === chapters.length - 1 && view.k === chapters[view.ch].steps.length - 1; }
 
@@ -1891,11 +2833,15 @@ document.documentElement.classList.add("js");
     var newCh = view.ch !== ci;
     view = { ch: ci, k: k };
     var st = ch.steps[k], my = ++seq;
+    if (mode === "live" && st.src != null && st.src > live.seen) live.seen = st.src;
     clearTimeout(timer); clearTimeout(pending);
+    timedAt = 0; finished = false;
+    showPlaying();
     hideCard();
-    applyEnv(st);
+    applyEnv(st, !!animate);
     applyScene(st);
     applyResults(prev ? prev.scene : st.scene);
+    drawGhost(ch);
     drawPins(ch, prev ? k - 1 : k, prev ? -1 : k);
     var dur = movePackets(prev, st, !!animate);
     pending = setTimeout(function () {
@@ -1906,6 +2852,7 @@ document.documentElement.classList.add("js");
     renderBar(ch, k);
     if (newCh) renderTOC();
     renderDrawer();
+    paintSheet();
   }
   function next() {
     hideStart();
@@ -1913,7 +2860,7 @@ document.documentElement.classList.add("js");
     if (!ch) return;
     if (view.k < ch.steps.length - 1) go(view.ch, view.k + 1, true);
     else if (view.ch < chapters.length - 1) go(view.ch + 1, 0, true);
-    else go(0, 0, true);
+    else if (mode !== "live") go(0, 0, true);
   }
   function back() {
     hideStart();
@@ -1931,29 +2878,57 @@ document.documentElement.classList.add("js");
     return clamp(1600 + n * 32, 3500, 9000) + (st.verdict ? 1500 : 0);
   }
   function bars() { return [cardEl.querySelector(".progress i"), $("segs").querySelector("button.on i")].filter(Boolean); }
-  function startTimer() {
+  /* Fills the bar from `from` (0 to 1) and moves on when it is full. Still,
+     it shows where a pause left this step's bar. */
+  function startTimer(from) {
     clearTimeout(timer);
-    bars().forEach(function (b) { b.style.transition = "none"; b.style.transform = ""; });
+    timedAt = 0;
+    if (from == null) from = playing ? 0 : (heldHere() ? held.frac : 0);
+    bars().forEach(function (b) { b.style.transition = "none"; b.style.transform = from ? "scaleX(" + from + ")" : ""; });
     if (!playing || !cardEl.classList.contains("show")) return;
-    var t = readMs(currentStep());
+    var full = readMs(currentStep()), left = Math.max(0, full * (1 - from)), end = atEnd();
     void cardEl.offsetWidth;
-    bars().forEach(function (b) { b.style.transition = "transform " + t + "ms linear"; b.style.transform = "scaleX(1)"; });
-    timer = setTimeout(atEnd() ? function () { setPlaying(false); } : next, t);
+    bars().forEach(function (b) { b.style.transition = "transform " + left + "ms linear"; b.style.transform = "scaleX(1)"; });
+    timedAt = performance.now(); timedFrom = from; timedFull = full;
+    timer = setTimeout(function () {
+      timedAt = 0;
+      if (!end) { next(); return; }
+      finished = true; held = null; playing = false;
+      startTimer(); showPlaying();
+    }, left);
   }
   function showPlaying() {
+    var resume = !playing && !finished && heldHere();
     $("app").classList.toggle("playing", playing);
-    $("play").textContent = playing ? "❚❚ Pause" : "▶ Play";
+    $("app").classList.toggle("held", resume);
+    $("play").innerHTML = playing ? "❚❚ Pause" : (resume ? RESUME_ICON + " Resume" : "▶ Play");
     $("play").setAttribute("aria-pressed", playing ? "true" : "false");
+    var cb = cardEl.querySelector(".cplay");
+    if (cb) cb.setAttribute("aria-label", playing ? "Pause" : (resume ? "Resume" : "Play"));
   }
-  /* Play moves at once, so pressing it always shows something happen. */
+  /* Pause keeps the step and how full its bar was. Play carries on from
+     there: it never skips the step on screen, and the bar moving again is
+     what shows the press was heard. Only a story that has run off its last
+     step, or the start screen, starts from the top. */
   function setPlaying(on) {
-    playing = on;
+    if (!on) {
+      if (playing) {
+        var f = timedAt && timedFull ? clamp(timedFrom + (performance.now() - timedAt) / timedFull, 0, 1) : (heldHere() ? held.frac : 0);
+        held = { seq: seq, frac: f };
+      }
+      playing = false;
+      startTimer();
+      showPlaying();
+      return;
+    }
+    if (!chapters.length) { playing = false; showPlaying(); return; }
+    var from = heldHere() ? held.frac : 0, restart = finished;
+    held = null;
+    playing = true;
     showPlaying();
-    if (!on) { startTimer(); return; }
     if (!$("start").hidden) { hideStart(); go(Math.max(0, view.ch), view.k, true); return; }
-    if (atEnd()) { go(0, 0, true); return; }
-    if (cardEl.classList.contains("show") && performance.now() - shownAt > 1500) { next(); return; }
-    startTimer();
+    if (restart) { go(mode === "live" ? view.ch : 0, 0, true); return; }
+    startTimer(from);
   }
   function hideStart() { $("start").hidden = true; }
 
@@ -1965,8 +2940,10 @@ document.documentElement.classList.add("js");
         (i === k ? ' aria-current="step"' : "") + "><i></i></button>";
     }).join("");
     var last = k === ch.steps.length - 1, end = last && ch.index === chapters.length - 1;
-    $("next").textContent = end ? "Start over" : (last ? "Next chapter ▶" : "Next ▶");
+    $("next").textContent = end ? (mode === "live" ? "Next ▶" : "Start over") : (last ? "Next chapter ▶" : "Next ▶");
+    $("next").disabled = mode === "live" && end;
     $("back").disabled = ch.index === 0 && k === 0;
+    $("play").disabled = false;
   }
   function renderTOC() {
     $("toc").innerHTML = chapters.map(function (c, i) {
@@ -1978,7 +2955,14 @@ document.documentElement.classList.add("js");
   $("next").addEventListener("click", next);
   $("back").addEventListener("click", back);
   $("play").addEventListener("click", function () { setPlaying(!playing); });
-  $("start-play").addEventListener("click", function () { hideStart(); playing = true; showPlaying(); go(0, 0, true); });
+  $("start-box").addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest("[data-act]");
+    if (!b) return;
+    var a = b.getAttribute("data-act");
+    if (a === "play") { hideStart(); playing = true; showPlaying(); go(0, 0, true); }
+    else if (a === "sheet") openSheet(true);
+    else if (a === "sample") enterRecording($("recording").textContent, INLINE, true);
+  });
   $("segs").addEventListener("click", function (e) {
     var b = e.target.closest && e.target.closest("button[data-k]");
     if (b) { hideStart(); go(view.ch, +b.getAttribute("data-k"), false); }
@@ -1998,6 +2982,9 @@ document.documentElement.classList.add("js");
     if (a === "replay") go(view.ch, 0, true);
     else if (a === "next") next();
     else if (a === "packet") openDrawer(true, "packet");
+    else if (a === "again") runAgain();
+    else if (a === "sheet") openSheet(true);
+    else if (a === "toggle") { setPlaying(!playing); var cb = cardEl.querySelector(".cplay"); if (cb) cb.focus(); }
   });
   document.addEventListener("keydown", function (e) {
     var tag = e.target && e.target.tagName;
@@ -2006,12 +2993,9 @@ document.documentElement.classList.add("js");
     else if (e.key === "ArrowLeft") { e.preventDefault(); back(); }
     else if (e.key === " " && tag !== "BUTTON") { e.preventDefault(); setPlaying(!playing); }
     else if (e.key === "Escape" && !$("drawer").hidden) openDrawer(false);
+    else if (e.key === "Escape" && !$("sheet").hidden) openSheet(false);
   });
-  window.addEventListener("resize", function () {
-    checkDock();
-    var st = currentStep();
-    if (st && cardEl.classList.contains("show")) placeCard(st);
-  });
+  window.addEventListener("resize", function () { afterResize(); });
 
   /* ================================================================
      7 · details: everything the story leaves out, on request
@@ -2045,7 +3029,8 @@ document.documentElement.classList.add("js");
     if (r.bytes) nums.push("bytes <b>" + esc(r.bytes) + "</b>");
     if (d.kind !== "set" && d.kind !== "preset" && r.rung) nums.push("rung <b>" + esc(r.rung) + "</b>");
     Object.keys(r.evidence || {}).forEach(function (k) { nums.push(esc(k) + " <b>" + esc(r.evidence[k]) + "</b>"); });
-    var title = d.kind === "probe" ? r.from + " → " + r.to + " :" + r.port : (d.kind === "action" ? ((metaById(rec.meta.attacks, d.id) || {}).label || d.id) : d.kind + " " + d.id);
+    var title = d.kind === "probe" ? r.from + " → " + r.to + " :" + r.port : (d.kind === "action" ? actionLabel(d.id) :
+      d.kind + " " + d.id + (d.kind === "set" && "value" in d ? " → " + JSON.stringify(d.value) : ""));
     return '<div class="story"><div class="h"><b>' + esc(title) + "</b><span>" + esc(headOf(f)) + " · " + clock(f.at - rec.t0) + "</span></div>" +
       (r.rule ? '<div class="rule">' + esc(r.rule) + "</div>" : "") +
       (r.why ? "<p>" + esc(r.why) + "</p>" : "") +
@@ -2142,29 +3127,142 @@ document.documentElement.classList.add("js");
     if (rec.unknown) bits.push(rec.unknown + " frames of a type this page does not know");
     return bits.join(" · ");
   }
+  function sourceHTML() {
+    if (mode === "live") {
+      var n = live.frames.length, mins = Math.max(0, Math.round((Date.now() - live.since) / 60000));
+      return "<h3>This session</h3><p>Live from this lab: " + n + " frame" + (n === 1 ? "" : "s") + " of its wire since you opened the page" +
+        (mins ? ", " + mins + " min ago" : "") + (live.feedOk ? "." : ". The wire is not connected.") +
+        " Saved, it is a recording like any other, and plays back as these chapters.</p>" +
+        '<div class="rowbtns"><button type="button" class="btn" data-act="save">Save this session</button>' +
+        '<button type="button" class="btn" data-act="load">Play a recording</button>' +
+        '<button type="button" class="btn" data-act="sample">Watch the sample recording</button></div>';
+    }
+    return "<h3>This recording</h3><p>" + esc(recLine()) + '</p><div class="rowbtns"><button type="button" class="btn" data-act="load">Play another recording</button>' +
+      '<button type="button" class="btn" data-act="save">Save this recording</button>' +
+      (live.ok ? '<button type="button" class="btn primary" data-act="live">Back to your lab</button>' : "") + "</div>";
+  }
+  /* ---- the readouts the lab's own page keeps in its right rail --------
+     status, the live capture and log, the rules, and its guide, here as
+     sections that stay shut until opened. */
+  var drawerOpen = {};
+  function moreSection(key, title, inner) {
+    return '<details class="more" data-more="' + key + '"' + (drawerOpen[key] ? " open" : "") + "><summary>" + esc(title) + "</summary>" + inner + "</details>";
+  }
+  function lastFrame(type, t) {
+    if (mode === "live") { for (var i = live.frames.length - 1; i >= 0; i--) if (live.frames[i].type === type) return live.frames[i]; return null; }
+    return lastBefore(rec && rec.by[type], t == null ? Infinity : t);
+  }
+  /* The lab page's machine line: who is up, at which address, by which road. */
+  function machinesLine(s) {
+    if (!s || !s.machines) return "";
+    return ((metaNow().catalog) || []).map(function (m) {
+      var ms = s.machines[m.id] || {};
+      if (!ms.online) return m.label + " off";
+      return m.label + " " + (ms.tsAddr || ms.wanAddr || ms.lanAddr || "?") + (ms.routerDown ? " (" + m.router + " down)" : "") + (ms.pathTo ? " (" + ms.pathTo + ")" : "");
+    }).join(" · ");
+  }
+  function readoutsHTML() {
+    var st = currentStep(), live1 = mode === "live", t = live1 ? null : (st ? st.t : null);
+    var stat = lastFrame("status", t), net = lastFrame("netcheck", t), s = live1 ? live.state : (st ? stateDataAt(st.t) : null);
+    var h = moreSection("status", live1 ? "What the machines say, now" : "What the machines said, at this step",
+      (s ? '<p class="mono">' + esc(machinesLine(s)) + "</p>" : "") +
+      '<pre class="live-out">' + esc((stat && stat.data && stat.data.text) || "No tailscale status yet.") + "</pre>" +
+      '<pre class="live-out">' + esc((net && net.data && net.data.text) || "No tailscale netcheck yet.") + "</pre>");
+    if (live1) {
+      h += moreSection("wire", "Watch the wire, live",
+        '<label class="watch"><input type="checkbox" data-watch="cap"' + (live.watch.cap ? " checked" : "") + "> <span>Capture on <code>evil-box</code>, <code>udp port 41641</code>. The payload is genuinely opaque.</span></label>" +
+        '<pre class="live-out" id="w-cap"' + (live.watch.cap ? "" : " hidden") + ">" + esc(live.lines.cap.join("\n")) + "</pre>" +
+        '<label class="watch"><input type="checkbox" data-watch="logs"' + (live.watch.logs ? " checked" : "") + "> <span>Follow <code>tailscaled</code> on lab-ubuntu, the lines about how it picks a path.</span></label>" +
+        '<pre class="live-out" id="w-logs"' + (live.watch.logs ? "" : " hidden") + ">" + esc(live.lines.logs.join("\n")) + "</pre>");
+      h += moreSection("rules", "The rules on lab-vps, right now",
+        '<pre class="live-out" id="rules-out">' + esc(live.rules || "Reading them…") + '</pre><div class="rowbtns"><button type="button" class="btn" data-act="rules">Read them again</button></div>');
+    }
+    h += moreSection("help", "How to read this page", '<ul class="help">' +
+      "<li>Each chapter is one thing that ran: a connection, an attack, or a switch you flipped. It ends with a verdict card.</li>" +
+      "<li>Each numbered card is one step, next to the machine where it happens. The numbers stay on the map, so a chapter leaves a trail. Faded numbers are the last time the same command ran.</li>" +
+      "<li>The envelope is the packet. Teal with a padlock: sealed inside the tunnel. Plain: out in the open.</li>" +
+      "<li>On your server a packet meets three checks, in this order: the guest list (the tailnet policy), the wall (the firewall), and the port.</li>" +
+      "<li>To see what a change does: run something, flip a switch, then press <b>Run it again</b> on the chapter's last card.</li></ul>");
+    h += '<div class="callout" id="d-safety"><p><b>This lab is only safe because of where it is:</b> on your own machine, with its control server answering 127.0.0.1 and nothing else. ' +
+      "Read why, and the disclaimer, in the guide on " + (live.ok ? '<a href="/">the lab\'s main page</a>' : "the lab's main page, <code>http://localhost:8099</code>") + ".</p></div>";
+    return h;
+  }
+  function setWatch(kind, on) {
+    if (mode !== "live" || !window.LabFeed) return;
+    if (on && !live.release[kind]) {
+      live.lines[kind] = [];
+      live.release[kind] = window.LabFeed.want(kind === "cap" ? { capture: "evil-box" } : { logs: "lab-ubuntu" });
+    } else if (!on && live.release[kind]) {
+      live.release[kind]();
+      delete live.release[kind];
+    }
+    live.watch[kind] = on;
+    var pre = $("w-" + kind);
+    if (pre) { pre.hidden = !on; pre.textContent = live.lines[kind].join("\n"); }
+  }
+  function pushLine(kind, line) {
+    var a = live.lines[kind];
+    a.push(String(line));
+    if (a.length > 300) a.splice(0, a.length - 300);
+    var pre = $("w-" + kind);
+    if (pre && !pre.hidden) { pre.textContent = a.join("\n"); pre.scrollTop = pre.scrollHeight; }
+  }
+  function fetchRules() {
+    if (mode !== "live") return;
+    var pre = $("rules-out");
+    if (pre) pre.textContent = "Reading them…";
+    fetch("/api/rules").then(function (r) { return r.text(); }).then(function (txt) {
+      live.rules = txt;
+      var p = $("rules-out");
+      if (p) p.textContent = txt;
+    }).catch(function () {});
+  }
   function renderDrawer() {
-    if ($("drawer").hidden || !chapters.length || !chapters[view.ch]) return;
-    var ch = chapters[view.ch], st = ch.steps[view.k];
-    var hexStory = ch.stories.filter(function (f) { return f.data.result && f.data.result.hex; })[0];
-    var probe = ch.stories.filter(function (f) { return f.data.kind === "probe"; })[0];
-    $("drawer-body").innerHTML =
-      "<h3>What the lab returned</h3>" + ch.stories.map(storyHTML).join("") +
-      (hexStory ? '<h3 id="d-packet">A captured packet, decoded</h3>' + packetHTML(hexStory.data.result) :
-        (probe ? '<h3 id="d-packet">The packet, layer by layer</h3>' + layersHTML(probe) : "")) +
-      "<h3>What was set at this step</h3>" + setHTML(stateAt(st.t)) +
-      '<h3>This recording</h3><p>' + esc(recLine()) + '</p><div class="rowbtns"><button type="button" class="btn" data-act="load">Play another recording</button>' +
-      '<button type="button" class="btn" data-act="save">Save this recording</button></div>' +
-      '<label class="pal">Board palette <select data-act="palette"><option value="chapter">Chapter</option><option value="warroom">Warroom</option></select></label>';
+    if ($("drawer").hidden) return;
+    var pal = '<label class="pal">Board palette <select data-act="palette"><option value="chapter">Chapter</option><option value="warroom">Warroom</option></select></label>';
+    if (!chapters.length || !chapters[view.ch]) {
+      $("drawer-body").innerHTML = readoutsHTML() + sourceHTML() + pal;
+    } else {
+      var ch = chapters[view.ch], st = ch.steps[view.k];
+      var hexStory = ch.stories.filter(function (f) { return f.data.result && f.data.result.hex; })[0];
+      var probe = ch.stories.filter(function (f) { return f.data.kind === "probe"; })[0];
+      $("drawer-body").innerHTML =
+        "<h3>What the lab returned</h3>" + ch.stories.map(storyHTML).join("") +
+        (hexStory ? '<h3 id="d-packet">A captured packet, decoded</h3>' + packetHTML(hexStory.data.result) :
+          (probe ? '<h3 id="d-packet">The packet, layer by layer</h3>' + layersHTML(probe) : "")) +
+        "<h3>What was set at this step</h3>" + setHTML(stateAt(st.t)) + readoutsHTML() + sourceHTML() + pal;
+    }
     $("drawer-body").querySelector("select").value = document.documentElement.getAttribute("data-hud-theme") || "chapter";
+  }
+  $("drawer-body").addEventListener("toggle", function (e) {
+    var d = e.target, key = d && d.getAttribute && d.getAttribute("data-more");
+    if (!key) return;
+    drawerOpen[key] = d.open;
+    if (key === "rules" && d.open && !live.rules) fetchRules();
+  }, true);
+  $("drawer-body").addEventListener("change", function (e) {
+    var k = e.target.getAttribute && e.target.getAttribute("data-watch");
+    if (k) setWatch(k, e.target.checked);
+  });
+  $("safety-btn").addEventListener("click", function () { drawerOpen.help = true; openDrawer(true, "safety"); });
+  /* A session is saved as the envelopes that arrived, in the order they
+     arrived. Their seq is renumbered: a reconnect starts a wire's count
+     again, and the reader sorts on it. */
+  function sessionText() {
+    return live.frames.map(function (f, i) { return JSON.stringify(extend(f, { seq: i + 1 })); }).join("\n") + "\n";
   }
   $("drawer-body").addEventListener("click", function (e) {
     var b = e.target.closest && e.target.closest("[data-act]");
     if (!b) return;
-    if (b.getAttribute("data-act") === "load") $("file").click();
-    if (b.getAttribute("data-act") === "save") {
-      var a = document.createElement("a");
-      a.href = URL.createObjectURL(new Blob([currentText], { type: "application/x-ndjson" }));
-      a.download = rec.source.name || "recording.jsonl";
+    var act = b.getAttribute("data-act");
+    if (act === "load") $("file").click();
+    if (act === "sample") { openDrawer(false); enterRecording($("recording").textContent, INLINE, true); }
+    if (act === "live") { openDrawer(false); enterLive(); }
+    if (act === "rules") fetchRules();
+    if (act === "save") {
+      var a = document.createElement("a"), stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "");
+      a.href = URL.createObjectURL(new Blob([mode === "live" ? sessionText() : currentText], { type: "application/x-ndjson" }));
+      a.download = mode === "live" ? "lab-session-" + stamp + ".jsonl" : (rec.source.name || "recording.jsonl");
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
     }
@@ -2193,11 +3291,12 @@ document.documentElement.classList.add("js");
     currentText = text;
     rec = buildRecording(parsed, source);
     chapters = buildChapters();
+    fillList();
     playing = false;
     showPlaying();
     view = { ch: -1, k: 0 };
+    renderTOC();
     if (!chapters.length) {
-      $("toc").innerHTML = "";
       cardEl.className = "card show";
       cardEl.innerHTML = '<p class="text">This recording has no probe, attack or switch to tell.</p><p class="note">' + esc(recLine()) + "</p>";
       return true;
@@ -2207,17 +3306,672 @@ document.documentElement.classList.add("js");
   }
   function readFile(file) {
     var rd = new FileReader();
-    rd.onload = function () { hideStart(); if (load(String(rd.result), { name: file.name })) openDrawer(false); };
+    rd.onload = function () { hideStart(); if (enterRecording(String(rd.result), { name: file.name })) openDrawer(false); };
     rd.readAsText(file);
   }
   $("file").addEventListener("change", function (e) { var f = e.target.files && e.target.files[0]; if (f) readFile(f); e.target.value = ""; });
   window.addEventListener("dragover", function (e) { e.preventDefault(); });
   window.addEventListener("drop", function (e) { e.preventDefault(); var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]; if (f) readFile(f); });
 
+  /* ================================================================
+     9 · the switches: one sheet, built from the lab's own list
+     ================================================================ */
+
+  /* The probe picker's ports and quick connections are the same as the
+     lab's own page (ui/index.html), because /api/meta does not carry them. */
+  var PORTS = ["22", "8080", "41641"];
+  var QUICK = [["ssh from the laptop", "lab-ubuntu", "lab-vps", "22"], ["ssh from the phone", "lab-roam", "lab-vps", "22"],
+               ["the attacker, to :22", "evil-box", "lab-vps", "22"], ["the attacker, to :8080", "evil-box", "lab-vps", "8080"]];
+  var EXTRA = [["outage", "Two sessions from the phone, then twenty seconds with no link. About a minute."],
+               ["rotate-key", "Re-register the phone, and watch whether a session running over the tailnet notices. About a minute."],
+               ["reset", "Put every switch back where the lab starts."]];
+  var sheetOpenSecs = { probe: true, host: true }, sheetFor = null, sheetMode = "", probePick = { from: "lab-ubuntu", to: "lab-vps", port: "22" };
+
+  function openSheet(on) {
+    $("sheet").hidden = !on;
+    $("app").classList.toggle("sheet-open", on);
+    $("sheet-btn").setAttribute("aria-expanded", on ? "true" : "false");
+    if (on) {
+      if (mode === "live" && !chapters.length) hideStart();
+      paintSheet();
+    }
+    afterResize();
+  }
+  $("sheet-btn").addEventListener("click", function () { openSheet($("sheet").hidden); });
+  $("sheet-close").addEventListener("click", function () { openSheet(false); });
+
+  function optionsHTML(list, sel) {
+    return list.map(function (o) { return '<option value="' + esc(o[0]) + '"' + (o[0] === sel ? " selected" : "") + ">" + esc(o[1]) + "</option>"; }).join("");
+  }
+  function rowHTML(row, meta) {
+    var dep = row.dep ? ' data-dep="' + esc(row.dep) + '"' : "", sub = row.sub ? '<span class="s">' + esc(row.sub) + "</span>" : "";
+    if (row.t === "hr") return '<div class="hr"></div>';
+    if (row.t === "toggle") {
+      return '<div class="swr' + (row.danger ? " danger" : "") + '" data-row="' + esc(row.p) + '"' + dep + '><span class="l">' + esc(row.label) + "</span>" + sub +
+        '<input type="checkbox" class="tg ctl" data-path="' + esc(row.p) + '" aria-label="' + esc(row.label) + '"></div>';
+    }
+    if (row.t === "seg") {
+      return '<div class="swr seg" data-row="' + esc(row.p) + '"' + dep + '><span class="l">' + esc(row.label) + "</span>" + sub +
+        '<span class="segc ctl" role="group" aria-label="' + esc(row.label) + '">' + (row.options || []).map(function (o) {
+          return '<button type="button" data-path="' + esc(row.p) + '" data-value="' + esc(o.v) + '" aria-pressed="false">' + esc(o.l) + "</button>";
+        }).join("") + "</span></div>";
+    }
+    if (row.t === "grants") {
+      return (meta.grants || []).map(function (g) {
+        var p = "acl.grants." + g.key;
+        return '<div class="swr' + (g.danger ? " danger" : "") + '" data-row="' + esc(p) + '"><span class="l mono">' + esc(g.label) + "</span>" +
+          (g.sub ? '<span class="s">' + esc(g.sub) + "</span>" : "") + '<input type="checkbox" class="tg ctl" data-path="' + esc(p) + '" aria-label="' + esc(g.label) + '"></div>';
+      }).join("");
+    }
+    if (row.t === "linkgrid") {
+      var steps = function (list, unit) { return (list || []).map(function (v) { return [String(v), v + unit]; }); };
+      return '<div class="lgrid"><span></span><span class="h">eth0</span><span class="h">loss</span><span class="h">delay</span><span class="h">udp 41641</span>' +
+        (meta.catalog || []).filter(function (m) { return !m.hostile; }).map(function (m) {
+          var id = esc(m.id), base = "links." + id + ".";
+          return '<span class="nm" data-row="' + base + 'up">' + esc(m.label || m.id) + "</span>" +
+            '<button type="button" class="lk" data-link="' + id + '" data-field="up" data-path="' + base + 'up"></button>' +
+            '<select data-link="' + id + '" data-field="loss" data-path="' + base + 'loss" aria-label="' + id + ' loss">' + optionsHTML(steps(meta.lossSteps, "%")) + "</select>" +
+            '<select data-link="' + id + '" data-field="delay" data-path="' + base + 'delay" aria-label="' + id + ' delay">' + optionsHTML(steps(meta.delaySteps, " ms")) + "</select>" +
+            '<button type="button" class="lk" data-link="' + id + '" data-field="udpBlocked" data-path="' + base + 'udpBlocked"></button>';
+        }).join("") + "</div>";
+    }
+    return "";
+  }
+  function section(id, title, inner) {
+    return '<details data-sec="' + esc(id) + '"' + (sheetOpenSecs[id] ? " open" : "") + "><summary>" + esc(title) + '<span class="n"></span></summary>' + inner + "</details>";
+  }
+  function buildSheet(meta) {
+    sheetFor = meta;
+    sheetMode = mode;
+    var cat = meta.catalog || [];
+    var froms = cat.map(function (m) { return [m.id, m.label || m.id]; }), tos = cat.filter(function (m) { return !m.hostile; }).map(function (m) { return [m.id, m.label || m.id]; });
+    var h = '<div class="why" id="sheet-why"></div>';
+    h += section("probe", "Try a connection",
+      '<p class="pnote">Knock on a port, and follow the knock to its answer.</p><div class="probe">' +
+      '<select data-pick="from" aria-label="From">' + optionsHTML(froms, probePick.from) + '</select><span aria-hidden="true">→</span>' +
+      '<select data-pick="to" aria-label="To">' + optionsHTML(tos, probePick.to) + '</select><span aria-hidden="true">:</span>' +
+      '<select data-pick="port" aria-label="Port">' + optionsHTML(PORTS.map(function (p) { return [p, p]; }), probePick.port) + "</select>" +
+      '<button type="button" class="btn primary" data-act="probe">Run</button></div><div class="chips">' +
+      QUICK.map(function (q) { return '<button type="button" class="chip" data-quick="' + esc(q.slice(1).join(",")) + '">' + esc(q[0]) + "</button>"; }).join("") + "</div>" +
+      '<p class="warnbox" data-needevil hidden>The attacker is not running, so its two connections have nobody to start them. It never starts on its own: run <code>make attack</code> in the lab folder.</p>');
+    h += section("presets", "Ready-made setups", '<div class="nowbox" id="sheet-now"></div>' +
+      '<p class="pnote">Each one is a real reconfiguration of the containers. Give it a moment.</p><div class="acts">' +
+      (meta.presets || []).map(function (p) {
+        return '<button type="button" class="act ' + esc(p.tone || "") + '" data-preset="' + esc(p.id) + '"><b>' + esc(p.label) + '<span class="cur">in use</span></b><span>' + esc(p.sub || "") + "</span></button>";
+      }).join("") + "</div>");
+    h += section("audit", "Check this setup", '<p class="pnote">Eleven checks, the same eleven every time, run against the containers. Two of them ask whether you can still get in, ' +
+      "because a setup that locks you out is broken, not secure. Five need the attacker, so this takes a minute.</p>" +
+      '<div class="rowbtns"><button type="button" class="btn primary" data-act="audit">Audit this configuration</button></div><div class="audit-out" id="audit-out"></div>');
+    /* On purpose, and said so: the attacker is a real attack kit, so the lab
+       never creates it. The page can only switch on one that exists. */
+    var needEvil = '<p class="warnbox" data-needevil hidden><b>The attacker, evil-box, is not running.</b> That is on purpose: it is a real attack kit, so the lab never creates it unless you do. ' +
+      "Run <code>make attack</code> once, in the lab folder. After that, its switch here turns it off and on.</p>";
+    (meta.panels || []).forEach(function (p) {
+      h += section(p.id, p.title, (p.note ? '<p class="pnote">' + esc(p.note) + "</p>" : "") + (p.id === "machines" ? needEvil : "") +
+        (p.rows || []).map(function (r) { return rowHTML(r, meta); }).join(""));
+    });
+    h += section("attacks", "Attacks", '<p class="pnote">Each one sets up what it needs, runs, and says which defence answered it.</p>' + needEvil + '<div class="acts">' +
+      (meta.attacks || []).map(function (a) {
+        return '<button type="button" class="act' + (a.danger ? " danger" : "") + '" data-action="' + esc(a.id) + '"><b>' + esc(a.label) + "</b><span>" + esc(a.sub || "") + "</span></button>";
+      }).join("") + '</div><div class="hr"></div><div class="acts">' +
+      EXTRA.map(function (x) { return '<button type="button" class="act" data-action="' + x[0] + '"><b>' + esc(ACTION_LABEL[x[0]]) + "</b><span>" + esc(x[1]) + "</span></button>"; }).join("") + "</div>");
+    h += section("script", "Take it to your own machines", '<p class="pnote">Every switch you flip and every attack you run, as the real commands, in the order they ran. ' +
+      "They are the same commands chapter 13 has you type by hand. Read every line before you run it anywhere.</p>" +
+      '<pre class="scriptout" id="script-out"></pre><div class="rowbtns"><button type="button" class="btn" data-act="copy">Copy the script</button>' +
+      '<button type="button" class="btn" data-act="save-script">Save it as a file</button></div>');
+    $("sheet-body").innerHTML = h;
+  }
+
+  /* ---- what is set now, against the four configurations ----------
+     The lab starts in a setup of its own, not one of the four, and a
+     switch moves away from any of them. So the sheet says which one the
+     switches match, or which one they are closest to and how they differ,
+     from the configurations' own definitions in /api/meta. */
+  var VPSK = ["ufwDefaultDeny", "allowTailscale0", "allowPublic22", "dockerPublish", "sshdListen", "passwordAuth", "permitRoot"];
+  function presetFlat(p) {
+    var o = {}, a = p.acl || {}, v = p.vps || {};
+    o["acl.def"] = a.def;
+    Object.keys(a.grants || {}).forEach(function (k) { o["acl.grants." + k] = !!a.grants[k]; });
+    ["lock", "expiry", "ssh"].forEach(function (k) { o["acl." + k] = !!a[k]; });
+    VPSK.forEach(function (k) { o["vps." + k] = v[k]; });
+    return o;
+  }
+  function presetMatch(s) {
+    if (!s || !s.acl) return null;
+    var flat = flatState(s), best = null;
+    (metaNow().presets || []).forEach(function (p) {
+      if (!p || !p.acl || !p.vps) return;
+      var pf = presetFlat(p), diff = Object.keys(pf).filter(function (k) { return k in flat && JSON.stringify(flat[k]) !== JSON.stringify(pf[k]); });
+      if (!best || diff.length < best.diff.length) best = { p: p, diff: diff };
+    });
+    return best;
+  }
+  function sayNow(k, v) {
+    var m;
+    if (k === "acl.def") return v === "accept" ? "the guest list lets anyone in" : "the guest list turns strangers away";
+    if ((m = /^acl\.grants\.(.+)$/.exec(k))) return grantWho(grantByKey(m[1])) + (v ? " is on the guest list" : " is not on the guest list");
+    if (k === "acl.lock") return "tailnet lock is " + (v ? "on" : "off");
+    if (k === "acl.expiry") return "key expiry is " + (v ? "on" : "off");
+    if (k === "acl.ssh") return "Tailscale SSH is " + (v ? "on" : "off");
+    if (k === "vps.ufwDefaultDeny") return v ? "the firewall is up" : "the firewall is down";
+    if (k === "vps.allowTailscale0") return v ? "the tailnet door is open" : "the tailnet door is shut";
+    if (k === "vps.allowPublic22") return v ? "port 22 is open to the internet" : "port 22 is shut to the internet";
+    if (k === "vps.dockerPublish") return v ? "a container's port 8080 is published" : "no container port is published";
+    if (k === "vps.sshdListen") return v === "tailnet" ? "SSH listens on the tailnet only" : "SSH listens on every address";
+    if (k === "vps.passwordAuth") return v ? "SSH takes passwords" : "SSH takes keys only";
+    if (k === "vps.permitRoot") return v ? "root can log in" : "root cannot log in";
+    return k;
+  }
+  function andList(xs) { return xs.length < 2 ? xs.join("") : xs.slice(0, -1).join(", ") + " and " + xs[xs.length - 1]; }
+  function nowHTML(s, lead) {
+    var m = presetMatch(s);
+    if (!m) return lead + "waiting for the lab to say what is set.";
+    if (!m.diff.length) return "<b>" + lead + esc(m.p.label) + ".</b> The switches are exactly what that setup sets.";
+    var flat = flatState(s), said = m.diff.slice(0, 4).map(function (k) { return esc(sayNow(k, flat[k])); });
+    if (m.diff.length > 4) said.push((m.diff.length - 4) + " more");
+    return "<b>" + lead + "none of these four.</b> Closest is <b>" + esc(m.p.label) + "</b>, except that " + andList(said) + ".";
+  }
+
+  /* ---- the audit: the eleven checks, as the lab's own page shows them -- */
+  var lastAudit = null, lastAuditAt = null;
+  function auditHTML() {
+    var rep = lastAudit;
+    if (!rep) return mode === "live" ? "" : '<p class="pnote">The audit runs against the containers, so it needs the lab. A recording has no lab behind it.</p>';
+    var at = lastAuditAt ? '<p class="pnote">Audited at ' + esc(lastAuditAt.toTimeString().slice(0, 5)) + ". Switch anything and it is out of date: run it again.</p>" : "";
+    if (!rep.checks || !rep.checks.length) return '<div class="hatch">' + esc(rep.verdict || "Not scored.") + "</div>" + at;
+    var groups = metaNow().groups || {};
+    var h = '<p><span class="score">' + esc(rep.passed) + " / " + esc(rep.total) + "</span> checks held" +
+      (rep.stuck ? " · " + esc(rep.stuck) + " answered by this lab, not by your setup" : "") + "</p>" + (rep.verdict ? "<p>" + esc(rep.verdict) + "</p>" : "");
+    if (rep.hatch) h += '<div class="hatch is-' + (rep.hatchTone === "bad" ? "bad" : "warn") + '"><b>Nothing below asks whether a tunnel is running.</b> ' + esc(rep.hatch) + "</div>";
+    ["access", "attack", "config"].forEach(function (kind) {
+      var rows = rep.checks.filter(function (c) { return c.kind === kind; });
+      if (!rows.length) return;
+      h += '<p class="group">' + esc(groups[kind] || kind) + "</p>";
+      rows.forEach(function (c) {
+        h += '<div class="check ' + (c.pass ? "pass" : "fail") + '"><span class="mark">' + (c.pass ? "✓" : (c.stuck ? "—" : "✗")) + "</span><div><div>" + esc(c.label) +
+          (c.stuck ? ' <span class="tag">' + (c.pass ? "cannot fail here" : "cannot pass here") + "</span>" : "") + "</div>" +
+          '<div class="why">' + esc(c.pass ? c.why : c.fail) + "</div>" +
+          (c.rule ? '<div class="rule">' + (c.rung ? "rung " + esc(c.rung) + " · " : "") + esc(c.rule) + "</div>" : "") + "</div></div>";
+      });
+    });
+    return h + (rep.note ? '<p class="pnote">' + esc(rep.note) + "</p>" : "") + at;
+  }
+  function runAudit() {
+    if (mode !== "live" || live.busy) return;
+    var p = { title: "Auditing this setup", text: "Eleven checks against the real containers. Five of them join and unjoin the attacker, so this takes a minute.", at: "server" };
+    var mine = ++pressSeq;
+    live.busy = p;
+    if (window.matchMedia && matchMedia("(max-width: 1080px)").matches) openSheet(false);
+    showPending(p);
+    paintSheet();
+    fetch("/api/audit").then(function (r) {
+      if (!r.ok) return r.text().then(function (t) { throw new Error(String(t || ("HTTP " + r.status)).trim()); });
+      return r.json();
+    }).then(function (rep) {
+      lastAudit = rep && typeof rep === "object" ? rep : null;
+      lastAuditAt = new Date();
+      if (pressSeq !== mine || !lastAudit) return;
+      var scored = lastAudit.checks && lastAudit.checks.length;
+      showNote(scored ? lastAudit.passed + " of " + lastAudit.total + " checks held" : "Not scored",
+        esc(lastAudit.verdict || "") + " The eleven are in <b>Switches</b>, under <i>Check this setup</i>.", "server",
+        lastAudit.tone === "ok" ? "ok" : (lastAudit.tone === "bad" ? "bad" : "warn"));
+    }).catch(function (e) {
+      showNote("The audit did not finish", esc(e && e.message ? e.message : String(e)), "server", "bad");
+    }).then(function () {
+      live.busy = null;
+      playing = false;
+      showPlaying();
+      sheetOpenSecs.audit = true;
+      var sec = document.querySelector('#sheet-body details[data-sec="audit"]');
+      if (sec) sec.open = true;
+      paintSheet();
+      refreshLiveState();
+    });
+  }
+
+  /* ---- the commands, to take home --------------------------------
+     In the lab this is /api/script: every command the lab has run since it
+     started, which is what its own page offers. A recording carries the
+     same commands in its Results, so it can offer them too. */
+  function scriptFromRecording() {
+    var cmds = [];
+    ((rec && rec.stories) || []).forEach(function (f) { var r = f.data.result || {}; (r.cmds || []).forEach(function (c) { cmds.push(String(c)); }); });
+    if (!cmds.length) return "# This recording ran no commands.\n";
+    return "#!/usr/bin/env bash\n# Everything the lab did in this recording, in order. These are the same\n" +
+      "# commands chapter 13 has you type by hand against three Lima VMs.\n# They came from a recording file: read every line before running anything.\n" +
+      "set -euo pipefail\n\n" + cmds.slice(-400).join("\n") + "\n";
+  }
+  function scriptNow() { return mode === "live" ? (live.script || "# Reading the lab's commands…\n") : scriptFromRecording(); }
+  function paintScript() { var pre = $("script-out"); if (pre) pre.textContent = scriptNow(); }
+  function fetchScript() {
+    if (mode !== "live") { paintScript(); return; }
+    fetch("/api/script").then(function (r) { return r.text(); }).then(function (t) { live.script = t; paintScript(); }).catch(function () {});
+  }
+  function copyScript(btn) {
+    var text = scriptNow();
+    function done() { btn.textContent = "Copied"; setTimeout(function () { btn.textContent = "Copy the script"; }, 1400); }
+    function fallback() {
+      var pre = $("script-out"), rg = document.createRange(), sel = window.getSelection();
+      rg.selectNodeContents(pre); sel.removeAllRanges(); sel.addRange(rg);
+      try { if (document.execCommand("copy")) done(); } catch (e) {}
+    }
+    if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(done, fallback); else fallback();
+  }
+  function saveScript() {
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([scriptNow()], { type: "text/x-shellscript" }));
+    a.download = "lab-commands.sh";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+  }
+  function sheetState() {
+    if (mode === "live") return live.state;
+    var st = currentStep();
+    return st ? stateDataAt(st.t) : null;
+  }
+  /* On a recording, which switches moved at the step on screen. */
+  function changedAtStep() {
+    if (mode === "live" || view.ch < 0) return [];
+    var ch = chapters[view.ch], st = currentStep(), prev = view.k > 0 ? ch.steps[view.k - 1] : (view.ch > 0 ? chapters[view.ch - 1].steps[chapters[view.ch - 1].steps.length - 1] : null);
+    if (!st || !prev) return [];
+    var a = flatState(stateDataAt(prev.t)), b = flatState(stateDataAt(st.t));
+    return Object.keys(b).filter(function (k) { return k in a && JSON.stringify(a[k]) !== JSON.stringify(b[k]); });
+  }
+  function paintSheet() {
+    if ($("sheet").hidden) return;
+    var meta = metaNow();
+    if (!meta.panels) { $("sheet-body").innerHTML = '<p class="why">The switches arrive with the lab\'s list of them, and this recording carries none.</p>'; sheetFor = null; return; }
+    if (sheetFor !== meta || sheetMode !== mode) buildSheet(meta);
+    var body = $("sheet-body"), s = sheetState(), flat = flatState(s), ro = mode !== "live", busy = !!live.busy, changed = changedAtStep();
+    var ch = chapters[view.ch], st = currentStep();
+    var why = $("sheet-why");
+    if (ro) {
+      why.className = "why";
+      why.innerHTML = "<b>This is a recording.</b> These are the switches as they stood " + (st ? "at step " + (view.k + 1) + " of chapter " + (view.ch + 1) : "when it was made") +
+        ", and they move with the story. They can't change it: a recording has no lab behind it to ask, and nothing on this page is modelled." +
+        (live.ok ? ' <button type="button" class="linkbtn" data-act="live">Back to your lab</button>' : " To flip them for real, start the lab and open <code>http://localhost:8099/map.html</code>.");
+    } else if (busy) {
+      why.className = "why busy";
+      why.innerHTML = "<b>The lab is working.</b> The switches wait until it has answered.";
+    } else if (!live.state) {
+      why.className = "why busy";
+      why.innerHTML = "<b>Waiting for the lab.</b> The switches show what is set as soon as the lab has said so.";
+    } else {
+      why.className = "why live";
+      why.innerHTML = "<b>Live.</b> Each switch runs on the real containers and plays as a step on the map. Then press <b>Run it again</b> on the chapter's last card.";
+    }
+    var evilOff = !ro && !!s && !!s.machines && !(s.machines["evil-box"] && s.machines["evil-box"].online);
+    body.querySelectorAll("[data-needevil]").forEach(function (n) { n.hidden = !evilOff; });
+    function off(n) { var r = n.closest("[data-dep]"); return !!(r && !flat[r.getAttribute("data-dep")]); }
+    body.querySelectorAll("[data-dep]").forEach(function (r) { r.classList.toggle("dep-off", !flat[r.getAttribute("data-dep")]); });
+    body.querySelectorAll("input.tg[data-path]").forEach(function (n) { n.checked = !!flat[n.getAttribute("data-path")]; n.disabled = ro || busy || !s || off(n); });
+    body.querySelectorAll(".segc button[data-path]").forEach(function (b) {
+      var on = String(flat[b.getAttribute("data-path")]) === b.getAttribute("data-value");
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-pressed", on ? "true" : "false");
+      b.disabled = ro || busy || !s || off(b);
+    });
+    body.querySelectorAll("[data-link]").forEach(function (n) {
+      var p = n.getAttribute("data-path"), v = flat[p], f = n.getAttribute("data-field");
+      n.disabled = ro || busy || !s;
+      if (n.tagName === "SELECT") { n.value = String(v || 0); return; }
+      if (f === "up") { n.textContent = v === false ? "pulled" : "up"; n.className = "lk " + (v === false ? "off" : "on"); }
+      else { n.textContent = v ? "dropped" : "allowed"; n.className = "lk " + (v ? "off" : "on"); }
+    });
+    body.querySelectorAll("[data-row]").forEach(function (r) { r.classList.toggle("changed", changed.indexOf(r.getAttribute("data-row")) >= 0); });
+    body.querySelectorAll("[data-link]").forEach(function (n) { n.classList.toggle("changed", changed.indexOf(n.getAttribute("data-path")) >= 0); });
+    body.querySelectorAll("details[data-sec]").forEach(function (d) {
+      var n = d.querySelectorAll(".changed").length, c = d.querySelector("summary .n");
+      if (c) c.textContent = n ? (n === 1 ? "1 changed here" : n + " changed here") : "";
+      if (n && ro && !d.open) { d.open = true; sheetOpenSecs[d.getAttribute("data-sec")] = true; }
+    });
+    var cmd = ch && ch.cmd ? ch.cmd.data : null, cr = cmd && cmd.result ? cmd.result : {};
+    body.querySelectorAll("[data-preset]").forEach(function (b) { b.disabled = ro || busy; b.classList.toggle("used", !!(ro && ch && ch.preset && ch.preset.id === b.getAttribute("data-preset"))); });
+    body.querySelectorAll("[data-action]").forEach(function (b) { b.disabled = ro || busy; b.classList.toggle("used", !!(ro && cmd && cmd.kind === "action" && cmd.id === b.getAttribute("data-action"))); });
+    body.querySelectorAll("[data-quick]").forEach(function (b) {
+      b.disabled = ro || busy;
+      b.classList.toggle("used", !!(ro && cmd && cmd.kind === "probe" && b.getAttribute("data-quick") === [cr.from, cr.to, cr.port].join(",")));
+    });
+    var pick = ro && cmd && cmd.kind === "probe" ? { from: cr.from, to: cr.to, port: cr.port } : probePick;
+    body.querySelectorAll("[data-pick]").forEach(function (n) { n.value = String(pick[n.getAttribute("data-pick")] || ""); n.disabled = ro || busy; });
+    var run = body.querySelector('[data-act="probe"]');
+    if (run) run.disabled = ro || busy;
+    /* What the switches add up to, the audit, and the commands. */
+    var match = presetMatch(s), now = $("sheet-now");
+    if (now) now.innerHTML = nowHTML(s, ro ? "At this step: " : "Now: ");
+    body.querySelectorAll("[data-preset]").forEach(function (b) { b.classList.toggle("current", !!(match && !match.diff.length && match.p.id === b.getAttribute("data-preset"))); });
+    var au = $("audit-out"), ab = body.querySelector('[data-act="audit"]');
+    if (au) au.innerHTML = auditHTML();
+    if (ab) ab.disabled = ro || busy;
+    paintScript();
+  }
+  $("sheet-body").addEventListener("toggle", function (e) {
+    var d = e.target;
+    if (d && d.getAttribute && d.getAttribute("data-sec")) sheetOpenSecs[d.getAttribute("data-sec")] = d.open;
+    if (d && d.open && d.getAttribute && d.getAttribute("data-sec") === "script") fetchScript();
+  }, true);
+  $("sheet-body").addEventListener("change", function (e) {
+    var n = e.target;
+    if (n.classList.contains("tg")) { var p = n.getAttribute("data-path"), want = n.checked; n.checked = !want; sendSet(p, want); return; }
+    if (n.hasAttribute("data-pick")) { probePick[n.getAttribute("data-pick")] = n.value; return; }
+    if (n.tagName === "SELECT" && n.hasAttribute("data-link")) { var v = parseInt(n.value, 10); paintSheet(); sendSet(n.getAttribute("data-path"), isFinite(v) ? v : 0); }
+  });
+  $("sheet-body").addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest("button");
+    if (!b || b.disabled) return;
+    if (b.getAttribute("data-act") === "live") { enterLive(); return; }
+    if (b.getAttribute("data-act") === "copy") { copyScript(b); return; }
+    if (b.getAttribute("data-act") === "save-script") { saveScript(); return; }
+    if (mode !== "live") return;
+    if (b.getAttribute("data-act") === "audit") { runAudit(); return; }
+    if (b.hasAttribute("data-value") && b.hasAttribute("data-path")) { if (!b.classList.contains("on")) sendSet(b.getAttribute("data-path"), b.getAttribute("data-value")); return; }
+    if (b.hasAttribute("data-link")) { var p = b.getAttribute("data-path"), f = flatState(live.state); sendSet(p, b.getAttribute("data-field") === "up" ? f[p] === false : !f[p]); return; }
+    if (b.hasAttribute("data-preset")) { sendPreset(b.getAttribute("data-preset")); return; }
+    if (b.hasAttribute("data-action")) { sendAction(b.getAttribute("data-action")); return; }
+    if (b.hasAttribute("data-quick")) {
+      var q = b.getAttribute("data-quick").split(",");
+      probePick = { from: q[0], to: q[1], port: q[2] };
+      sendProbe(q[0], q[1], q[2]);
+      return;
+    }
+    if (b.getAttribute("data-act") === "probe") sendProbe(probePick.from, probePick.to, probePick.port);
+  });
+  /* Pointing at a switch shows where it acts on the map. */
+  var hoverPath = "", hoverAt = 0;
+  $("sheet-body").addEventListener("mouseover", function (e) {
+    var r = e.target.closest && e.target.closest("[data-row], [data-path]");
+    if (!r) return;
+    var p = r.getAttribute("data-row") || r.getAttribute("data-path");
+    if (!p || (p === hoverPath && Date.now() - hoverAt < 1600)) return;
+    hoverPath = p; hoverAt = Date.now();
+    pulseParts([p]);
+  });
+
+  /* ================================================================
+     10 · the lab itself: reading its wire, and pressing its buttons
+     ================================================================ */
+
+  function post(url, body) {
+    return fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) })
+      .then(function (r) {
+        if (!r.ok) return r.text().then(function (t) { throw new Error(String(t || ("HTTP " + r.status)).trim()); });
+        return r.json();
+      });
+  }
+  /* One press: a card at once, then the request. The story is not built
+     from the reply. It is built from the same Result arriving on the wire,
+     so what the page tells is what a recording of this session tells. */
+  var pressSeq = 0;
+  function send(url, body, p) {
+    if (mode !== "live" || live.busy) return;
+    var mine = ++pressSeq;
+    live.busy = p;
+    live.ownUntil = Infinity;
+    if (window.matchMedia && matchMedia("(max-width: 1080px)").matches) openSheet(false);
+    showPending(p);
+    paintSheet();
+    post(url, body).then(function (res) {
+      live.ownUntil = Date.now() + 4000;
+      /* Only this press's own waiting card: a later press has its own. */
+      setTimeout(function () {
+        if (pressSeq !== mine || !cardEl.classList.contains("pending")) return;
+        showNote("The lab answered, but its frame did not reach this page",
+          esc(firstSentence((res && (res.why || res.rule)) || "")) + " The wire may have dropped it. <b>Details</b> says whether it is connected.", p.at);
+      }, 4000);
+    }).catch(function (err) {
+      live.ownUntil = 0;
+      showNote("The lab did not do it", esc(err && err.message ? err.message : String(err)), p.at, "bad");
+    }).then(function () {
+      live.busy = null;
+      paintSheet();
+      var again = cardEl.querySelector('[data-act="again"]');
+      if (again) again.disabled = false;
+      refreshLiveState();
+      if (sheetOpenSecs.script) fetchScript();
+    });
+  }
+  function sendSet(path, value) {
+    var say = sayFor(path, value);
+    send("/api/set", { path: path, value: value }, { title: say[0], text: "", at: stationForPath(path) });
+  }
+  function sendPreset(id) {
+    var p = metaById(metaNow().presets, id);
+    send("/api/preset", { id: id }, { title: "You load the " + (p ? p.label : id) + " setup", text: "A real reconfiguration of the containers: the policy, the firewall and sshd.", at: "server" });
+  }
+  var ACTION_AT = { outage: "phone", "rotate-key": "phone", reset: "server" };
+  function sendAction(id) {
+    var a = metaById(metaNow().attacks, id);
+    send("/api/action", { id: id }, { title: actionLabel(id), text: a && a.sub ? esc(capFirst(a.sub)) + "." : "", at: ACTION_AT[id] || "evil" });
+  }
+  function sendProbe(from, to, port) {
+    send("/api/probe", { from: from, to: to, port: String(port) }, { title: capFirst(whoP(from)) + " knocks on port " + port + " of " + whoP(to), text: "", at: STATION_OF[from] || "server" });
+  }
+  function runAgain() {
+    var f = commandFor(view.ch);
+    if (!f) return;
+    var d = f.data, r = d.result || {};
+    if (d.kind === "probe") sendProbe(r.from, r.to, r.port);
+    else sendAction(d.id);
+  }
+  /* What the switches show is read back the moment a press is answered,
+     the way the lab's own page does it, rather than waiting up to three
+     seconds for the wire's next poll. The map waits for the wire. */
+  function refreshLiveState() {
+    fetch("/api/state").then(function (r) { return r.json(); }).then(function (s) {
+      if (!s || !s.acl) return;
+      live.state = s;
+      paintSheet();
+      if (mode === "live" && !chapters.length) paintEnv(s, true);
+    }).catch(function () {});
+  }
+
+  function loadScript(src) {
+    return new Promise(function (ok, bad) {
+      var s = document.createElement("script");
+      s.src = src;
+      s.onload = ok;
+      s.onerror = function () { bad(new Error(src + " did not load")); };
+      document.head.appendChild(s);
+    });
+  }
+  /* The wire, through feed.js: the one place on the lab's side that knows
+     how to read it. Loaded only here, because from disk there is no wire. */
+  function startLive(meta) {
+    live.ok = true;
+    live.meta = meta;
+    live.since = Date.now();
+    loadScript("wire.js").then(function () { return loadScript("feed.js"); }).then(function () {
+      var feed = window.LabFeed;
+      if (!feed) throw new Error("feed.js did not hand itself over");
+      feed.on("*", function (d, ev) { onFrame(ev); });
+      (feed.latest ? feed.latest() : []).forEach(onFrame);
+      live.feedOk = !!feed.status().open;
+      setModeUI();
+      setInterval(function () {
+        var ok = !!feed.status().open;
+        if (ok !== live.feedOk) { live.feedOk = ok; setModeUI(); }
+      }, 1500);
+    }).catch(function (e) {
+      live.feedOk = false;
+      setModeUI();
+      showNote("The lab's wire did not connect", esc(e && e.message ? e.message : String(e)), "server");
+    });
+  }
+  function stateMatters(ev) {
+    var last = rec && rec.stories[rec.stories.length - 1];
+    return !!last && (last.data.kind === "set" || last.data.kind === "preset") && ev.at - last.at < 15000;
+  }
+  function onFrame(ev) {
+    if (!ev || typeof ev !== "object" || typeof ev.type !== "string" || typeof ev.at !== "number") return;
+    if (live.seenEv) { if (live.seenEv.has(ev)) return; live.seenEv.add(ev); }
+    live.frames.push(ev);
+    if (ev.type === "hello" && ev.data && ev.data.page && ev.data.page.meta && ev.data.page.meta.panels && !(live.meta && live.meta.panels)) live.meta = ev.data.page.meta;
+    if (ev.type === "state" && ev.data && ev.data.acl) live.state = ev.data;
+    var d = ev.data || {};
+    if (ev.type === "packet" && live.watch.cap) pushLine("cap", d.line);
+    if (ev.type === "log" && live.watch.logs) pushLine("logs", d.line);
+    if (ev.type === "note" && d.source === "capture" && live.watch.cap) pushLine("cap", "# " + d.line);
+    if (ev.type === "note" && d.source === "logs" && live.watch.logs) pushLine("logs", "# " + d.line);
+    if (mode !== "live") return;
+    if (ev.type === "verdict" || ev.type === "flow") liveRebuild();
+    else if (ev.type === "state") {
+      if (!chapters.length) {
+        paintEnv(live.state || {}, true);
+        var sn = $("start-now");
+        if (sn) sn.innerHTML = nowHTML(live.state, "Right now: ");
+      }
+      else if (stateMatters(ev)) liveRebuild();
+      paintSheet();
+    }
+  }
+  function findStep(id) {
+    if (!id) return null;
+    for (var ci = 0; ci < chapters.length; ci++) for (var k = 0; k < chapters[ci].steps.length; k++) if (chapters[ci].steps[k].id === id) return [ci, k];
+    return null;
+  }
+  /* New frames in: rebuild the chapters from the whole session, then
+     either play the first step nobody has seen, or leave the viewer where
+     they are. A press of this page's own always plays at once. Anything
+     else plays when the viewer is waiting at the end, and otherwise waits
+     in the chapter list, the way a snapshot under a playing shot waits. */
+  function liveRebuild() {
+    var before = currentStep(), keepId = before && before.id, wasEnd = !chapters.length || view.ch < 0 || atEnd();
+    rec = buildRecording({ frames: live.frames, skipped: 0 }, LIVE_SOURCE);
+    chapters = buildChapters();
+    renderTOC();
+    if (!chapters.length) { showIdle(); return; }
+    var target = null;
+    for (var ci = 0; ci < chapters.length && !target; ci++) {
+      var steps = chapters[ci].steps;
+      for (var k = 0; k < steps.length; k++) if (steps[k].src != null && steps[k].src > live.seen) { target = [ci, k]; break; }
+    }
+    var own = !!live.busy || Date.now() < live.ownUntil;
+    if (target && (own || (!playing && wasEnd))) {
+      hideStart();
+      playing = true;
+      showPlaying();
+      if (target[0] !== view.ch || target[1] !== view.k + 1) view = { ch: -1, k: 0 };
+      go(target[0], target[1], true);
+      return;
+    }
+    var at = findStep(keepId) || [clamp(view.ch, 0, chapters.length - 1), 0];
+    view = { ch: at[0], k: clamp(at[1], 0, chapters[at[0]].steps.length - 1) };
+    refreshInPlace();
+  }
+  /* The same step, redrawn because the lab said something new about it:
+     a switch's state arriving after its verdict, most often. */
+  function refreshInPlace() {
+    var ch = chapters[view.ch], st = currentStep();
+    if (!ch || !st) return;
+    applyEnv(st, true);
+    applyScene(st);
+    drawGhost(ch);
+    drawPins(ch, view.k, view.k);
+    renderBar(ch, view.k);
+    renderDrawer();
+    paintSheet();
+    if (cardEl.classList.contains("show") && !cardEl.classList.contains("pending")) {
+      var h = cardHTML(st, ch);
+      if (h !== shownHTML) { cardEl.innerHTML = shownHTML = h; showPlaying(); placeCard(st); startTimer(); }
+    }
+  }
+  /* The lab, with nothing run yet: what is set, and an invitation. */
+  function showIdle() {
+    view = { ch: -1, k: 0 };
+    clearTimeout(timer); clearTimeout(pending);
+    if (!cardEl.classList.contains("pending")) hideCard();
+    while (L.pins.firstChild) L.pins.removeChild(L.pins.firstChild);
+    drawGhost(null);
+    movePackets(null, { scene: { packets: [] } }, false);
+    applyResults({ gate: "", doorTs: "", doorPub: "", socks: {}, screens: {} });
+    paintEnv(live.state || {}, false);
+    applyScene({ at: "", scene: { roads: [], focus: [], packets: [] } });
+    $("where").innerHTML = "<b>Live</b> · nothing has run yet";
+    $("count").textContent = "";
+    $("segs").innerHTML = "";
+    $("back").disabled = true; $("next").disabled = true; $("play").disabled = true;
+    renderDrawer();
+    paintSheet();
+    if (!cardEl.classList.contains("pending")) showStartBox();
+  }
+  function showStartBox() {
+    if (mode === "live") {
+      $("start-box").innerHTML = "<h2>Your lab, step by step</h2>" +
+        "<p>Flip a switch or try a connection, and the map tells it here, one numbered step at a time, from what the lab measures.</p>" +
+        '<p class="small" id="start-now">' + nowHTML(live.state, "Right now: ") + "</p>" +
+        '<button type="button" class="btn primary bigplay" data-act="sheet">Open the switches</button>' +
+        '<p class="small"><button type="button" class="linkbtn" data-act="sample">Or watch the sample recording first</button></p>';
+    }
+    if ($("sheet").hidden || mode !== "live") $("start").hidden = false;
+  }
+  function setModeUI() {
+    var m = $("mode");
+    m.hidden = false;
+    if (mode === "live") { m.className = "mode " + (live.feedOk ? "live" : "lost"); m.textContent = live.feedOk ? "Live" : "Live · wire lost"; }
+    else { m.className = "mode"; m.textContent = "Recording"; }
+    $("live-btn").hidden = !(mode !== "live" && live.ok);
+    $("board-link").hidden = !live.ok;
+    $("subtitle").textContent = mode === "live" ? "your lab, as it happens" : "retelling a recording of the lab";
+    $("toc-hint").textContent = mode === "live" ? "Everything you run becomes a chapter, and ends with a verdict." : "Each chapter follows one command from start to finish, and ends with a verdict.";
+    paintSheet();
+    renderDrawer();
+  }
+  $("live-btn").addEventListener("click", function () { enterLive(); });
+  function enterLive() {
+    mode = "live";
+    playing = false;
+    showPlaying();
+    shownFlat = null;
+    rec = buildRecording({ frames: live.frames, skipped: 0 }, LIVE_SOURCE);
+    chapters = buildChapters();
+    fillList();
+    setModeUI();
+    renderTOC();
+    hideStart();
+    if (!chapters.length) { showIdle(); return; }
+    live.seen = rec.stories.length - 1;
+    view = { ch: -1, k: 0 };
+    go(chapters.length - 1, chapters[chapters.length - 1].steps.length - 1, false);
+    /* Live opens on the newest step, already told. Play replays its chapter
+       rather than timing a card that is already being read. */
+    finished = true;
+    showPlaying();
+  }
+  function enterRecording(text, source, play) {
+    var was = mode;
+    mode = "recording";
+    shownFlat = null;
+    if (!load(text, source)) { mode = was; return false; }
+    setModeUI();
+    if (play) { hideStart(); playing = true; showPlaying(); go(0, 0, true); }
+    return true;
+  }
+  function afterResize() {
+    checkDock();
+    if (placedFor && cardEl.classList.contains("show")) placeCard(placedFor);
+  }
+
   function start() {
     buildScene();
     checkDock();
-    if (load($("recording").textContent, INLINE)) $("start").hidden = false;
+    var inline = $("recording").textContent, done = false;
+    function asRecording() { if (enterRecording(inline, INLINE)) $("start").hidden = false; }
+    /* From disk there is no lab to ask. Over http there may be: the lab
+       serves this page, and answers /api/meta. Anything else that serves
+       it, a plain file server, does not, and gets the recording. */
+    if (!/^https?:$/.test(location.protocol) || !window.fetch) { asRecording(); return; }
+    var wait = setTimeout(function () { if (!done) { done = true; asRecording(); } }, 2500);
+    fetch("/api/meta", { headers: { Accept: "application/json" } })
+      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then(function (meta) {
+        if (!meta || !meta.panels || !meta.catalog) throw new Error("not the lab");
+        if (done) { startLive(meta); return; }
+        done = true;
+        clearTimeout(wait);
+        startLive(meta);
+        enterLive();
+      })
+      .catch(function () { if (!done) { done = true; clearTimeout(wait); asRecording(); } });
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
   else start();

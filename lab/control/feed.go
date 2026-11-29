@@ -85,8 +85,15 @@ var FeedTypes = []string{
 // what produced it, and the set-piece a replay has to pick is chosen by id —
 // so the id travels with the Result rather than being inferred from its shape.
 type feedResult struct {
-	ID     string `json:"id"`
-	Kind   string `json:"kind"` // action | set | preset | probe
+	ID   string `json:"id"`
+	Kind string `json:"kind"` // action | set | preset | probe
+	// Value is what a set asked for, and only a set carries one. The Result
+	// says what the lab did, and for a switch that does not say which way it
+	// went: "ufw updated" reads the same either way, and the state that settles
+	// it is polled, so it lands up to three seconds after the verdict. The map
+	// in ui/map.html plays a flip the moment its verdict arrives, so the
+	// verdict carries the question as well as the answer.
+	Value  any    `json:"value,omitempty"`
 	Result Result `json:"result"`
 }
 
@@ -229,6 +236,32 @@ func (c *Controller) PublishResult(kind, id string, res Result) {
 		t = "flow"
 	}
 	c.feed.Publish(t, feedResult{ID: id, Kind: kind, Result: res})
+}
+
+// PublishSet is PublishResult for a switch, with the value it was asked for.
+//
+// The value comes off a request body, so only a scalar goes on the wire: a
+// bool, a number, or a string short enough to be an option. Anything else is
+// left off rather than echoed into every reader's stream and every recording,
+// and the reader falls back to the state, as it does for a recording made
+// before this field existed.
+func (c *Controller) PublishSet(path string, value any, res Result) {
+	if c.feed == nil {
+		return
+	}
+	c.feed.Publish("verdict", feedResult{ID: path, Kind: "set", Value: setValue(value), Result: res})
+}
+
+func setValue(v any) any {
+	switch x := v.(type) {
+	case bool, float64:
+		return x
+	case string:
+		if len(x) <= 64 {
+			return x
+		}
+	}
+	return nil
 }
 
 // ---------------------------------------------------------------------------
