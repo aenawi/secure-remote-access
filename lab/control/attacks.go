@@ -323,6 +323,20 @@ func (c *Controller) atkScanTailnet(ctx context.Context) Result {
 	return res
 }
 
+// wgData picks WireGuard transport data, the thing the sniff verdict's rule
+// names, out of everything else a tailscale node sends on udp/41641. The same
+// port carries WireGuard's handshakes, disco pings sealed with a different key
+// behind a "TS💬" magic, and STUN requests, which are not sealed at all.
+// `udp port 41641` on its own took whichever came first and showed it as the
+// sample under the rule. On 2026-11-29, against tailscale 1.104.7, that was a
+// STUN request, and only 8 of the capture's 27 frames on the port were
+// transport data.
+//
+// udp[8:4] is the four bytes after the UDP header, read big-endian. Every
+// WireGuard message opens with a type byte and three zero bytes, and type 4 is
+// transport data, so a data frame reads 0x04000000 there.
+const wgData = "udp port 41641 and udp[8:4] = 0x04000000"
+
 // atkSniff is the one attack with a control experiment built in. Capturing
 // nothing readable proves very little on its own: it might mean the capture is
 // broken. So the lab sends the same marker twice — once in the clear, once
@@ -354,6 +368,7 @@ func (c *Controller) atkSniff(ctx context.Context) Result {
 		fmt.Sprintf("printf LABMARKER-CLEARTEXT | nc -u -w1 %s 9999   # on lab-ubuntu", vpsWAN),
 		fmt.Sprintf("printf LABMARKER-TUNNELLED | nc -w1 %s 22   # on lab-ubuntu, inside WireGuard", vpsTS),
 		"grep -a -o LABMARKER-… /tmp/cap.pcap | wc -l   # on evil-box",
+		"tcpdump -nr /tmp/cap.pcap -c 1 -X '" + wgData + "'   # on evil-box, one frame of WireGuard data",
 	}
 
 	_, _ = c.lab.Sh(ctx, "evil-box", fmt.Sprintf(
@@ -373,7 +388,7 @@ func (c *Controller) atkSniff(ctx context.Context) Result {
 			`echo "frames=$(tcpdump -nr /tmp/cap.pcap 2>/dev/null | wc -l)"`)
 
 	hexr, _ := c.lab.Sh(ctx, "evil-box",
-		`tcpdump -nr /tmp/cap.pcap -c 1 -X 'udp port 41641' 2>/dev/null | head -8`)
+		`tcpdump -nr /tmp/cap.pcap -c 1 -X '`+wgData+`' 2>/dev/null | head -8`)
 	res.Hex = strings.TrimSpace(hexr.Stdout)
 
 	clear := parseKV(counts.Stdout, "cleartext")

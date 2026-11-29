@@ -3087,7 +3087,7 @@ document.documentElement.classList.add("js");
     if (open !== null) hex += "</span>";
     return '<p class="mono">' + esc(hx.header) + '</p><div class="hex">' + hex + '</div><div class="hexkey">' +
       dec.fields.map(function (fl) { return '<span><i class="' + fl.cls + '">■</i> ' + esc(fl.name) + ": " + esc(fl.note) + "</span>"; }).join("") + "</div>" +
-      (dec.kind === "disco" && /WireGuard/.test(r.rule || "") ? '<p style="margin-top:8px">The lab labels this sample "' + esc(r.rule) + '". Its first six payload bytes say it is a disco message, sealed with a different key. Filed as #96.</p>' : "") +
+      (dec.kind === "disco" && /WireGuard/.test(r.rule || "") ? '<p style="margin-top:8px">The lab labels this sample "' + esc(r.rule) + '". Its first six payload bytes say it is a disco message, sealed with a different key. Until #96 was fixed, the lab took the first packet on port 41641, whatever it was.</p>' : "") +
       (dec.total && hx.bytes.length < dec.total ? "<p>" + hx.bytes.length + " of " + dec.total + " bytes. The lab keeps the first eight lines of <code>tcpdump -X</code>.</p>" : "");
   }
   function layersHTML(f) {
