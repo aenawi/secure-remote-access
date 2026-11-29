@@ -1290,6 +1290,7 @@ lab/
         ├── replay.html    the player: a recording, with no lab behind it
         ├── replay.js      both halves — record the wire, and play a file back
         ├── replay-app.js  the player's page: a frame becomes a drawing here
+        ├── map.html       one command at a time, live or from a recording — see below
         └── hud/
             ├── three.module.js  three.js r166, MIT, inside the binary
             ├── scene.js         the board: five gates, three planes, the packet
@@ -1595,6 +1596,53 @@ substitution is the whole seam. `want` cannot mean anything on a file and is
 kept rather than dropped, so a widget written against the live feed runs here
 without knowing which kind it was given, and a set-piece watching for packets
 gets the recorded ones at the times they arrived.
+
+### The map, step by step
+
+**[`/map.html`](control/ui/map.html)** tells the lab one numbered step at a
+time, on drawings of the real devices. A probe, an attack or a switch becomes a
+chapter, and each step is a card pinned to the device where it happens.
+
+```
+http://localhost:8099/map.html
+```
+
+The lab's main page links to it from its top bar, **step by step**, and it
+links back with **The board**.
+
+Served from here, it reads the same wire through `feed.js`. **Switches** opens
+a sheet built from `/api/meta` with everything the lab's own page can change:
+the five panels, the four configurations, the probe picker and the attacks.
+The same sheet says which configuration the switches match, or which one they
+are closest to and how they differ. The lab boots into a setup of its own:
+Hardened, except that port 22 is open to the internet and SSH listens on every
+address. It also runs the audit, and it has the script: every command the lab
+has run, to copy or save and take to your own machines. **Details** has the
+rest of the lab page's right rail: what `tailscale status` and `netcheck` say,
+the live capture and log, the rules on lab-vps, and a short guide.
+A flip plays as one step the moment its verdict arrives. The card shows
+`Result.cmds`, and the part of the drawing it changed pulses when the next
+`state` says it moved. **Run it again**, on a chapter's last card, sends the
+chapter's command once more and plays the new chapter with the old trail faded
+under it.
+
+A set's verdict carries the value it asked for, as `value` beside `id` and
+`kind`. A Result alone does not say which way a switch went, and the state that
+does is polled, so it can land three seconds after the verdict.
+
+The page is one file with a recording inlined, so it also opens by
+double-click. There it retells that recording, and the switches show what was
+set at each step and say why they cannot be changed. A page on `file:` is
+another site to this server, and `guard.go` refuses it on purpose.
+**Details → Save this session** writes the live wire to a file that plays back
+as the same chapters. On 2026-11-29 a 300-frame session against a throwaway
+copy of the lab (Headscale 0.29.8) played back as the same three chapters, step
+for step. Why the page looks the way it does is in
+[the design notes](design/README.md#the-map-step-by-step).
+
+The attacker is not part of `make up`. With only the three machines running,
+the map says so in the sheet, and an attack card shows the lab's own reason for
+not running, which ends in `make attack`.
 
 ### If you edit the UI, rebuild
 
