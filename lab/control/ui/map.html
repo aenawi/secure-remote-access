@@ -937,6 +937,10 @@ document.documentElement.classList.add("js");
   function machineAt(id, t) { var s = stateDataAt(t); return (s && s.machines && s.machines[id]) || {}; }
   function tsAddrOf(id, t) { return machineAt(id, t).tsAddr || null; }
   function wanAddrOf(id, t) { return machineAt(id, t).wanAddr || null; }
+  /* evil-box is in the middle when lab-ubuntu's default route points at it,
+     which is what segmentShared reads, and it is running. The switch stays
+     on when evil-box is stopped outside the lab, and then nothing is there. */
+  function inMiddle(s) { return !!s && !!s.segmentShared && !!((s.machines || {})["evil-box"] || {}).online; }
   /* A machine's public face, as `tailscale netcheck` on that machine saw it,
      or else its router's WAN address from docker-compose.yml. */
   function faceOf(id, t) {
@@ -1059,7 +1063,12 @@ document.documentElement.classList.add("js");
     "lab-ubuntu": { m: "M150 366 L300 366", y: 366, st: { laptop: [196, 366], router: [278, 366] } },
     "lab-roam":   { m: "M80 112 L300 112",  y: 112, st: { phone: [140, 112], tower: [270, 112] } },
     "evil-box":   { m: "M150 612 L300 612", y: 612, st: { evil: [196, 612], evilnat: [278, 612] } },
-    "sniff":      { m: "M150 380 C176 382 192 400 208 400 C226 400 246 366 300 366", y: 366, st: { laptop: [176, 384], tap: [208, 400], router: [278, 368] } }
+    "sniff":      { m: "M150 380 C176 382 192 400 208 400 C226 400 246 366 300 366", y: 366, st: { laptop: [176, 384], tap: [208, 400], router: [278, 368] } },
+    /* The laptop while evil-box is in the middle: down evil-box's cable,
+       through evil-box, and out through evil-box's own router, because
+       that is where evil-box forwards what it is handed. */
+    "onpath":     { m: "M150 380 C176 382 192 400 208 400 C208 470 176 510 166 560 C162 580 172 612 196 612 L300 612", y: 612,
+                    st: { laptop: [176, 384], tap: [208, 400], evil: [169, 590], evilnat: [278, 612] } }
   };
   var TUN_TAIL = { 366: " C420 366 520 322 650 318 C790 314 880 310 952 310",
                    112: " C430 112 540 312 700 312 C820 312 900 310 952 310",
@@ -1882,13 +1891,16 @@ document.documentElement.classList.add("js");
     var from = r.from, to = r.to || "lab-vps", port = String(r.port || ""), path = r.path, rung = rungOf(r), ok = !!r.ok;
     var hostile = isHostile(from), tunnel = path === "direct" || path === "relay", pub = path === "public";
     var t = f0.at, s = stateDataAt(t) || {}, v = s.vps || {};
-    var me = STATION_OF[from] || "laptop", exit = EXIT_OF[from] || "router", road = roadFor(from, path);
+    /* With evil-box in the middle, the laptop's packets go through it and
+       leave through evil-box's router, not the laptop's own (#113). */
+    var mid = from === "lab-ubuntu" && inMiddle(s), out = mid ? "evil-box" : from;
+    var me = STATION_OF[from] || "laptop", exit = EXIT_OF[out] || "router", road = roadFor(mid ? "onpath" : from, path);
     var addr = pub ? (wanAddrOf(to, t) || to) : (tsAddrOf(to, t) || to);
     var cmd = cmdOn(r, from) || ("nc -vz " + addr + " " + port), wait = waitOf(cmd);
     var sockAt = "sock:" + port, sockSt = pub ? "sockpub" : "sock", sockKey = (pub ? "pub:" : "ts:") + port;
     var good = hostile ? "bad" : "ok", stopTone = hostile ? "ok" : "warn";
     X.t = t;
-    X.S.focus = [from, ROUTER_OF[from], "internet", to].concat(path === "relay" ? ["headscale"] : []);
+    X.S.focus = [from].concat(mid ? ["evil-box"] : [], [ROUTER_OF[out], "internet", to], path === "relay" ? ["headscale"] : []);
     X.S.roads = road ? [road] : [];
     X.S.packets = []; X.S.gate = ""; X.S.doorTs = ""; X.S.doorPub = ""; X.S.socks = {};
 
@@ -1928,18 +1940,20 @@ document.documentElement.classList.add("js");
         X.step({ at: exit, tone: stopTone, title: "There is no road", text: "No road reaches " + who(to) + ", so the box never leaves.", note: esc(firstSentence(r.why)) });
         return answer(false);
       }
+      if (mid) middle();
       if (path === "direct") {
         if (teach) {
           X.pkt("k", road, exit);
-          var face = faceOf(from, t);
-          X.step({ at: exit, title: "Out through " + routerName(from),
-            text: capFirst(routerName(from)) + " passes it out to the internet. On the way, it swaps " + who(from) + "'s home address for its own public one" + (face ? ", " + code(face) : "") + "." });
+          var face = faceOf(out, t);
+          X.step({ at: exit, title: "Out through " + routerName(out),
+            text: mid ? capFirst(routerName(out)) + ", not yours, passes it out to the internet. On the way, it swaps the address on the box for its own public one" + (face ? ", " + code(face) : "") + "."
+                      : capFirst(routerName(from)) + " passes it out to the internet. On the way, it swaps " + who(from) + "'s home address for its own public one" + (face ? ", " + code(face) : "") + "." });
           X.pkt("k", road, "gate");
           X.step({ at: "cloud", title: "Straight across the internet",
             text: "The two machines found a direct road to each other, so the box goes straight to the server. Anyone watching on the way sees a locked box, never what is inside." });
         } else {
           X.pkt("k", road, "gate");
-          X.step({ at: "cloud", title: "Locked, and straight across", text: "Tailscale locks it, and it takes the direct road to the server, like before." });
+          X.step({ at: "cloud", title: "Locked, and straight across", text: "Tailscale locks it, and it takes the direct road to the server, " + (mid ? "this time from the attacker's router." : "like before.") });
         }
       } else {
         X.pkt("k", road, "relay");
@@ -1986,12 +2000,13 @@ document.documentElement.classList.add("js");
         text: v.allowTailscale0 ? "The firewall lets tailnet traffic in. Its rule " + code("allow in on tailscale0") + " says so." :
               (!v.ufwDefaultDeny ? "The firewall lets everything in by default." : "Nothing in the firewall stops it.") });
     } else if (pub) {
+      if (mid) middle();
       X.S.gate = "skip";
       X.pkt("k", road, "wallpub");
-      var pface = faceOf(from, t), firstPub = !taught.pub;
+      var pface = faceOf(out, t), firstPub = !taught.pub;
       taught.pub = true;
       X.step({ at: "cloudpub", tone: hostile ? "bad" : "info", title: "Across the internet, in the open",
-        text: "No tunnel and no lock: just a plain knock" + (pface ? ", from " + routerName(from) + " at " + code(pface) : "") + "." +
+        text: "No tunnel and no lock: just a plain knock" + (pface ? ", from " + routerName(out) + " at " + code(pface) : "") + "." +
               (firstPub ? "" : " It skips the guest list, which only guards the tailnet road.") });
       if (firstPub) X.step({ at: "gate", title: "No guest list on this road",
         text: "Tailscale's guest list only guards the tailnet road. The public road skips it, so only the firewall stands in the way." });
@@ -2023,6 +2038,18 @@ document.documentElement.classList.add("js");
       text: "Something is listening on port " + esc(port) + ", so the door opens." + (hostile ? " The attacker is now talking to your server." : "") });
     return answer(true);
 
+    /* The attacker's machine is the box's first stop. The route is
+       measured; what the attacker could make of the box is not, so this
+       step says what the box is, and the capture is the attack that
+       measures the rest. */
+    function middle() {
+      X.pkt("k", road, "evil");
+      X.step({ at: "evil", tone: tunnel ? "info" : "bad", title: "It goes through the attacker first",
+        text: "The attacker is in the middle, so " + who(from) + " sends everything through the attacker's machine first, the way a fake Wi-Fi hotspot works. " +
+              (tunnel ? "The box is already locked, and the attacker has no key."
+                      : "This knock is not locked, so the attacker can read where it is going: port " + esc(port) + " of " + who(to) + ".") +
+              (path === "relay" ? " Then it goes out to the internet through the attacker's router, not yours." : "") });
+    }
     function answer(okNow) {
       X.drop("k");
       X.S.screens[from] = okNow ? "ok" : "fail";
@@ -2038,13 +2065,15 @@ document.documentElement.classList.add("js");
         /* This probe's steps are this probe's, so a page that saw the first
            one still knows these are new when this one arrives. */
         X.src = rec.stories.indexOf(f);
-        var r2 = f.data.result || {}, f2 = r2.from, road2 = roadFor(f2, r2.path), me2 = STATION_OF[f2] || "phone", cat = catalogEntry(f2) || {};
+        var r2 = f.data.result || {}, f2 = r2.from, mid2 = f2 === "lab-ubuntu" && inMiddle(stateDataAt(f.at));
+        var road2 = roadFor(mid2 ? "onpath" : f2, r2.path), me2 = STATION_OF[f2] || "phone", cat = catalogEntry(f2) || {};
         X.drop("r");
-        X.S.focus = X.S.focus.concat([f2, ROUTER_OF[f2]]);
+        X.S.focus = X.S.focus.concat(mid2 ? [f2, "evil-box", "nat-evil"] : [f2, ROUTER_OF[f2]]);
         if (road2) { X.S.roads = X.S.roads.concat([road2]); X.pkt("q" + i, road2, "gate", { from: me2, sealed: tunnel, tag: "locked" }); }
         X.S.screens[f2] = r2.ok ? "ok" : "fail";
         X.step({ at: me2, tone: okNow ? good : stopTone, title: "And from " + who(f2) + "?",
           text: capFirst(who(f2)) + " ran the same command from " + (f2 === "lab-roam" ? "a mobile network" : "its own network") + (r2.ok ? ", and got in too." : ", and was stopped the same way.") +
+                (mid2 ? " On the way, its box went through the attacker's machine." : "") +
                 (cat.nat === "hard" && r2.path === "direct" ? " That network is the strict kind (a hard NAT), and it still found a direct road." : ""),
           note: r2.rttMs > 0 ? "Round trip: " + ms(r2.rttMs) + "." : "" });
       });
@@ -2058,9 +2087,11 @@ document.documentElement.classList.add("js");
         else if (path === "relay") { V.kind = "access"; V.title = "Through the relay"; V.lesson = "The relay road is a detour, but it is just as private. A relay forwards locked boxes it can't open."; V.tip = "Even on a network that blocks the direct road, you still get in, and the relay can't read your data."; }
         else {
           var safe = X.ch.preset && X.ch.preset.tone === "ok";
-          V.kind = "access"; V.title = probes.length > 1 ? "Your way in, from two places" : "Your way in";
-          V.lesson = safe ? "The setup the lab rates safest, and your way in still works." : "Only devices in your tailnet get this far, and the whole trip is locked.";
-          V.tip = safe ? "Locking a server down doesn't have to lock you out. Keep your own way in on the tailnet." : "Put the doors only you should use, like SSH, a database or an admin page, behind your tailnet like this.";
+          V.kind = "access"; V.title = probes.length > 1 ? "Your way in, from two places" : (mid ? "Your way in, with the attacker in the middle" : "Your way in");
+          V.lesson = mid ? capFirst(who(from)) + "'s box went through the attacker's machine, and it was locked the whole way." :
+                     (safe ? "The setup the lab rates safest, and your way in still works." : "Only devices in your tailnet get this far, and the whole trip is locked.");
+          V.tip = mid ? "On a network you don't run, like a café's, keep your traffic in the tunnel. Then whoever runs it only ever passes locked boxes along." :
+                  (safe ? "Locking a server down doesn't have to lock you out. Keep your own way in on the tailnet." : "Put the doors only you should use, like SSH, a database or an admin page, behind your tailnet like this.");
         }
       } else if (hostile) {
         V.kind = "held"; V.title = rung === 4 ? "The firewall stops a stranger" : "The attacker is stopped";
@@ -2078,6 +2109,8 @@ document.documentElement.classList.add("js");
                   5: "If something should be listening there, start it. If not, good." }[rung] || "";
         V.at = { 3: "gate", 4: "wall", 5: "sock" }[rung] || me;
       }
+      var cap = mid ? metaById(rec.meta.attacks, "sniff") : null;
+      if (cap) V.extra = '<p class="note">To see what the attacker can see from the middle, run <b>' + esc(cap.label) + "</b>, under Attacks.</p>";
       return V;
     }
   }
@@ -2269,10 +2302,7 @@ document.documentElement.classList.add("js");
     var eb = mm["evil-box"] || {};
     on(E.key, eb.onTailnet);
     on(E.stamp, eb.signed);
-    /* The lab saves segmentShared with its settings and restores it at boot
-       without measuring it, so it can say true with no attacker running.
-       Only a running attacker is drawn in the middle. */
-    envTap = !!s.segmentShared && !!eb.online;
+    envTap = inMiddle(s);
 
     /* Each machine's link: a tag under its name, a cut or broken cable, a
        stop sign on its road. */
