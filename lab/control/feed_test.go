@@ -178,11 +178,64 @@ func TestPublishResultCarriesWhatRan(t *testing.T) {
 	}
 }
 
+// A switch's verdict says which way the switch went. Without it the map has a
+// command and no direction until the next poll, and a card that says "you
+// switch it on" for a second before the state says otherwise. Only a scalar
+// is echoed: the value is off a request body, and it goes to every reader and
+// into every recording.
+func TestPublishSetCarriesWhatWasAsked(t *testing.T) {
+	long := strings.Repeat("x", 65)
+	for _, tc := range []struct {
+		name string
+		in   any
+		want any
+	}{
+		{"off", false, false},
+		{"on", true, true},
+		{"a number", float64(40), float64(40)},
+		{"an option", "tailnet", "tailnet"},
+		{"too long", long, nil},
+		{"an object", map[string]any{"a": 1}, nil},
+		{"nothing", nil, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := &Controller{feed: NewFeed()}
+			ch, stop := c.feed.Subscribe()
+			defer stop()
+
+			c.PublishSet("vps.allowPublic22", tc.in, Result{OK: true, Rule: "a rule"})
+
+			select {
+			case ev := <-ch:
+				fr, ok := ev.Data.(feedResult)
+				if ev.Type != "verdict" || !ok {
+					t.Fatalf("got %q carrying %T, want a verdict carrying feedResult", ev.Type, ev.Data)
+				}
+				if fr.ID != "vps.allowPublic22" || fr.Kind != "set" || fr.Result.Rule != "a rule" {
+					t.Errorf("carried {id:%q kind:%q rule:%q}", fr.ID, fr.Kind, fr.Result.Rule)
+				}
+				if fr.Value != tc.want {
+					t.Errorf("value = %#v, want %#v", fr.Value, tc.want)
+				}
+				// On the wire, false and 0 are answers and must not be dropped
+				// as empty; only a missing value is left out.
+				b, _ := json.Marshal(fr)
+				if has := strings.Contains(string(b), `"value":`); has != (tc.want != nil) {
+					t.Errorf("marshalled as %s", b)
+				}
+			case <-time.After(time.Second):
+				t.Fatal("nothing was published")
+			}
+		})
+	}
+}
+
 // A Controller built without a feed is what a test does, and it must not take
 // the process down for it.
 func TestPublishResultWithNoFeed(t *testing.T) {
 	c := &Controller{}
 	c.PublishResult("action", "nat-slam", Result{}) // must not panic
+	c.PublishSet("acl.def", "deny", Result{})       // nor this
 }
 
 // FeedTypes is served in the opening hello, and a consumer is told to read it

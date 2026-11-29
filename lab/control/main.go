@@ -629,7 +629,7 @@ func routes(c *Controller) http.Handler {
 		path := str(m, "path", "")
 		res := c.Set(r.Context(), path, m["value"])
 		record(res.Cmds)
-		c.PublishResult("set", path, res)
+		c.PublishSet(path, m["value"], res)
 		writeJSON(w, res)
 	})
 

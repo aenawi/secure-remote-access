@@ -76,11 +76,21 @@ no dependencies, and a readable figure with scripting off via `data-poster`.
 Chapter 14's sandbox stays SVG, and that split is a feature: the model you can
 read offline stays a drawing, and the containers you can break get the instrument.
 
-## `the-map.html`
+## The map, step by step
 
 A proposal for how the board should explain what it measures: follow one
-command, one numbered step at a time. The argument for it is underneath. It is
-not built.
+command, one numbered step at a time. It began here as `the-map.html`, and the
+argument for it is underneath.
+
+It is built now, and it lives in [`lab/control/ui/map.html`](../control/ui/map.html).
+It moved when it got the lab's switches
+([#98](https://github.com/aenawi/secure-remote-access/issues/98)), because a
+page opened from disk cannot press them: to the control server it is another
+site, and `guard.go` refuses those on purpose. The lab serves it at
+`http://localhost:8099/map.html`, and it still opens by double-clicking, with
+its recording inlined. Unlike `five-gates.html` it was never a separate
+prototype of a different build, so it moved rather than being copied, and this
+section is only its history.
 
 The board answers the right question, but in a picture a reader has to learn
 first. Two earlier drafts of this page tried to fix that, and neither could be
@@ -114,11 +124,30 @@ the file: 146 frames recorded on 2026-11-28 from a throwaway copy of the lab
 ran and the lines it printed. Drop any `make record` file on the page to see
 that one instead.
 
-It has no switches yet, and the lab's page does: five panels of them, four
-configurations, a connection picker and ten attacks. How they would work here
-is in the page's own section, *The switches come next*, and
-[#98](https://github.com/aenawi/secure-remote-access/issues/98) tracks the
-work.
+Then it got the switches the lab's page has: five panels of them, four
+configurations, a connection picker and ten attacks, behind one button. Each is
+drawn on the part of the picture it changes, a flip is one numbered step, and
+**Run it again** replays a chapter's command with the old trail faded. How that
+works is in [the lab's README](../README.md#the-map-step-by-step).
+
+The page used to carry this argument underneath the story. Once the lab served
+it, that read as a page about the page to somebody who came to use the lab, so
+the argument lives here only. What it left open:
+
+- **Keep three.js or drop it.** The map does not need it.
+- **The other attacks.** The map writes steps for probes to `lab-vps`,
+  `scan-public` and `sniff`. The rest, and probes to the other machines, get a
+  short card.
+- **The pace.** Play waits longer for longer cards. It may still need a speed
+  control.
+- **Switches without the lab.** On a recording they could ask chapter 14's
+  sandbox what would happen, marked as the model's answer. That mixes the two
+  halves this repository keeps apart, so it is not decided.
+- **The audit.** Its eleven checks could become a chapter of eleven steps, or
+  stay a table.
+- **Two short lists.** The probe picker's three ports and its four quick
+  connections are written into the map and into the lab's own page, because
+  `/api/meta` does not carry them.
 
 It is plain SVG. [`hud/driver.js`](../control/ui/hud/driver.js) talks to the
 board through four calls, so a drawing like this could sit behind them.
@@ -126,5 +155,5 @@ Whether the lab keeps three.js is a separate decision, and this page does not
 make it.
 
 ```bash
-open lab/design/the-map.html
+open lab/control/ui/map.html
 ```

@@ -49,6 +49,10 @@ const FILES = [
   ["lab/control/ui/replay.js",           "commonjs"],
   ["lab/control/ui/app.js",              "commonjs"],
   ["lab/control/ui/replay-app.js",       "commonjs"],
+  /* A page with its program written into it, because it has to open from
+     disk as one file. The program is the <script> with no type; the other
+     one in that page is the recording, which is data. */
+  ["lab/control/ui/map.html",            "commonjs", "inline"],
   ["lab/control/ui/hud/scene.js",        "module"],
   ["lab/control/ui/hud/setpieces.js",    "module"],
   ["lab/control/ui/hud/reading.js",      "module"],
@@ -92,10 +96,24 @@ function widgets() {
     });
 }
 
+/* The classic scripts of a page, with everything else blanked to newlines,
+   so a line number in Node's message is a line number in the page. */
+function inlineScripts(html) {
+  const re = /<script>([\s\S]*?)<\/script>/g;
+  let out = "", last = 0, m;
+  while ((m = re.exec(html))) {
+    const start = m.index + "<script>".length;
+    out += html.slice(last, start).replace(/[^\n]/g, "") + m[1];
+    last = start + m[1].length;
+  }
+  return out + html.slice(last).replace(/[^\n]/g, "");
+}
+
 let failed = 0;
 
-for (const [rel, goal] of FILES) {
-  const src = readFileSync(join(root, rel), "utf8");
+for (const [rel, goal, how] of FILES) {
+  const raw = readFileSync(join(root, rel), "utf8");
+  const src = how === "inline" ? inlineScripts(raw) : raw;
   const lines = src.split("\n").length;
 
   /* Through stdin rather than by path: --check picks its goal from the file
