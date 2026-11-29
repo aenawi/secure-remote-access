@@ -352,18 +352,22 @@ type tsStatus struct {
 // attacker join because it still thinks lock is on, and then reports that the
 // weak configuration held. A score that good for the wrong reason is worse than
 // no score.
+//
+// Whether evil-box sits on lab-ubuntu's segment used to be kept here too, and
+// it does not belong: lab-ubuntu's routing table can be asked. Remembered, it
+// came back from an earlier session as "on" with no attacker running at all,
+// and stayed "on" after Reset put the route back. observeOnPath asks instead.
+// A file written before then still carries the key; nothing reads it.
 // ---------------------------------------------------------------------------
 
 type desiredState struct {
-	ACL           ACLState     `json:"acl"`
-	SegmentShared bool         `json:"segmentShared"`
-	Tailcat       TailcatState `json:"tailcat"`
+	ACL     ACLState     `json:"acl"`
+	Tailcat TailcatState `json:"tailcat"`
 }
 
 func (c *Controller) saveDesired() {
 	s := c.Snapshot()
-	b, err := json.MarshalIndent(desiredState{
-		ACL: s.ACL, SegmentShared: s.SegmentShared, Tailcat: s.Tailcat}, "", "  ")
+	b, err := json.MarshalIndent(desiredState{ACL: s.ACL, Tailcat: s.Tailcat}, "", "  ")
 	if err != nil {
 		return
 	}
@@ -381,7 +385,6 @@ func (c *Controller) loadDesired() {
 	}
 	c.with(func(s *State) {
 		s.ACL = d.ACL
-		s.SegmentShared = d.SegmentShared
 		// A file written before the tailcat panel existed has the zero value
 		// here, and a Host of "" would leave the panel with no machine
 		// selected and every command it prints addressed to nowhere.
@@ -447,9 +450,58 @@ func (c *Controller) Observe(ctx context.Context) {
 	}
 
 	c.observeLinks(ctx)
+	c.observeOnPath(ctx)
 	c.observeVPS(ctx)
 	c.observeTailcat(ctx)
 	c.with(func(s *State) { s.Ready = true })
+}
+
+// observeOnPath asks lab-ubuntu where its traffic leaves through.
+func (c *Controller) observeOnPath(ctx context.Context) {
+	on := c.ubuntuRoutesViaEvil(ctx)
+	c.with(func(s *State) { s.SegmentShared = on })
+}
+
+// ubuntuRoutesViaEvil says whether lab-ubuntu's default route points at
+// evil-box's address on their shared segment, which is what the switch means.
+// With evil-box running, every packet lab-ubuntu sends passes through its
+// kernel. With evil-box stopped, they go to an address nobody answers, and the
+// switch still reads on: it is the way back, and turning it off puts
+// lab-ubuntu's own route back without needing evil-box.
+func (c *Controller) ubuntuRoutesViaEvil(ctx context.Context) bool {
+	if !c.lab.Running(ctx, "lab-ubuntu") {
+		return false
+	}
+	evilLAN := c.lab.PinnedIPOn(ctx, "evil-box", "lan-ubuntu")
+	if evilLAN == "" {
+		return false
+	}
+	r, err := c.lab.Exec(ctx, "lab-ubuntu", "ip", "-4", "route", "show", "default")
+	return err == nil && r.Code == 0 && routesVia(r.Stdout, evilLAN)
+}
+
+// routesVia reads `ip -4 route show default` and says whether the route in use
+// goes via addr. That is the first default line: the kernel keeps them in
+// metric order and takes the lowest. The address is compared whole, so
+// 10.0.13.6 is not mistaken for 10.0.13.66, and an attacker with no address on
+// the segment is never on the path, whatever the table says.
+func routesVia(out, addr string) bool {
+	if addr == "" {
+		return false
+	}
+	for _, line := range strings.Split(out, "\n") {
+		f := strings.Fields(line)
+		if len(f) == 0 || f[0] != "default" {
+			continue
+		}
+		for i := 1; i+1 < len(f); i++ {
+			if f[i] == "via" {
+				return f[i+1] == addr
+			}
+		}
+		return false
+	}
+	return false
 }
 
 // tsAddr asks the machine for its own tailnet address rather than trusting the

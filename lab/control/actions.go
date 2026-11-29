@@ -470,8 +470,24 @@ func (c *Controller) setOnline(ctx context.Context, id string, up bool) Result {
 		}
 	} else {
 		res.Cmds = []string{"docker compose stop " + id}
+		// An attacker that leaves stops being anybody's router. On a café
+		// network the victim's entry for its gateway goes stale and the real
+		// router answers again. Here the route was handed over, so it is handed
+		// back before evil-box goes, or lab-ubuntu sends everything to an
+		// address nobody answers until something puts it back.
+		handedBack := false
+		if id == "evil-box" && c.ubuntuRoutesViaEvil(ctx) {
+			gw := c.gatewayFor("lab-ubuntu")
+			_, _ = c.lab.Exec(ctx, "lab-ubuntu", "ip", "route", "replace", "default", "via", gw)
+			res.Cmds = append([]string{"ip route replace default via " + gw +
+				"   # on lab-ubuntu, before the router it points at goes"}, res.Cmds...)
+			handedBack = true
+		}
 		err = c.lab.Stop(ctx, id)
 		res.Why = id + " is stopped — nothing it was doing survives"
+		if handedBack {
+			res.Why += ". lab-ubuntu was routing through it, so its own route went back first."
+		}
 	}
 	if err != nil {
 		res.Why = err.Error()
@@ -550,7 +566,12 @@ func (c *Controller) evilJoin(ctx context.Context, join bool) Result {
 // lab-ubuntu's traffic leaves through.
 func (c *Controller) setOnPath(ctx context.Context, on bool) Result {
 	res := Result{Rung: 2, Rule: "lab-ubuntu's default route"}
-	if !c.lab.Running(ctx, "evil-box") {
+	// Off has to work with evil-box gone: stopped while lab-ubuntu routed
+	// through it, it leaves lab-ubuntu sending everything to an address nobody
+	// answers, and this switch is the way back. It used to refuse, which left
+	// Reset as the only way out.
+	evilUp := c.lab.Running(ctx, "evil-box")
+	if on && !evilUp {
 		res.Why = "evil-box is not running."
 		return res
 	}
@@ -579,17 +600,32 @@ func (c *Controller) setOnPath(ctx context.Context, on bool) Result {
 	} else {
 		gw := c.gatewayFor("lab-ubuntu")
 		r1, _ := c.lab.Exec(ctx, "lab-ubuntu", "ip", "route", "replace", "default", "via", gw)
-		r2, _ := c.lab.Exec(ctx, "evil-box", "lab-onpath", "off")
-		res.Cmds = []string{
-			"ip route replace default via " + gw + "   # on lab-ubuntu",
-			"lab-onpath off   # on evil-box",
-		}
-		res.Raw = r1.Out() + "\n" + r2.Out()
+		res.Cmds = []string{"ip route replace default via " + gw + "   # on lab-ubuntu"}
+		res.Raw = r1.Out()
 		res.OK = true
 		res.Why = "lab-ubuntu routes through its own NAT again"
+		if evilUp {
+			r2, _ := c.lab.Exec(ctx, "evil-box", "lab-onpath", "off")
+			res.Cmds = append(res.Cmds, "lab-onpath off   # on evil-box")
+			res.Raw += "\n" + r2.Out()
+		} else {
+			res.Why += ". evil-box is not running, so nothing was answering at the end of the route it replaced."
+		}
 	}
-	c.with(func(s *State) { s.SegmentShared = on })
-	c.saveDesired()
+	// The switch shows what lab-ubuntu's routing table says, not what was asked
+	// for. An `ip route` that exits non-zero is not an error to Exec, so the
+	// table is the only place a route that did not take shows up.
+	c.observeOnPath(ctx)
+	if got := c.Snapshot().SegmentShared; got != on {
+		res.OK, res.Danger = false, got
+		if on {
+			res.Why = "the commands ran, but lab-ubuntu's default route does not point at " +
+				"evil-box, so nothing it sends passes through it. What they printed is below."
+		} else {
+			res.Why = "lab-ubuntu's default route still points at evil-box, so everything it " +
+				"sends still passes through it. What the commands printed is below."
+		}
+	}
 	return res
 }
 
